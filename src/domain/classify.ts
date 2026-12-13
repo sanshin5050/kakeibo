@@ -5,6 +5,7 @@ import { MF_DEFINITION } from '../import/builtin/mf';
 function matches(t: Transaction, r: Rule): boolean {
   if (r.accountId !== '' && r.accountId !== t.accountId) return false;
   const keyword = normalizeMerchant(r.keyword);
+  if (keyword === '') return false;
   return r.match === 'equals' ? t.merchant === keyword : t.merchant.includes(keyword);
 }
 

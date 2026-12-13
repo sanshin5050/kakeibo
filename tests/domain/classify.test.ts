@@ -27,6 +27,13 @@ describe('classify', () => {
     expect(classify(tx(), [rule({ match: 'equals', keyword: 'セブン' })]).classifiedBy).toBe('unclassified');
     expect(classify(tx(), [rule({ match: 'equals', keyword: 'セブンイレブン' })]).classifiedBy).toBe('rule');
   });
+  it('ignores rules with an empty or blank keyword', () => {
+    for (const keyword of ['', '　 ']) {
+      expect(classify(tx(), [rule({ keyword })]).classifiedBy).toBe('unclassified');
+    }
+    expect(classify(tx(), [rule({ keyword: '', match: 'equals' })]).classifiedBy).toBe('unclassified');
+    expect(classify(tx({ merchant: '' }), [rule({ keyword: '', match: 'equals' })]).major).toBe('未分類');
+  });
   it('respects accountId', () => {
     expect(classify(tx(), [rule({ accountId: 'other' })]).classifiedBy).toBe('unclassified');
     expect(classify(tx(), [rule({ accountId: 'a1' })]).classifiedBy).toBe('rule');
