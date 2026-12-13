@@ -21,6 +21,17 @@ const account: Account = {
   id: 'a_card', name: 'カードA', type: 'card', ownerId: 'm_1', definitionId: 'card_t',
   primaryHolderId: 'm_1', cutoverDate: '', mfAliases: [],
 };
+const bankDef: ImportDefinition = {
+  id: 'bank_t', name: 'テスト銀行', accountType: 'bank', builtin: false,
+  detect: { headerIncludes: ['日付', '摘要', '出金', '残高'] },
+  columns: { date: '日付', merchant: '摘要', outflow: '出金', balance: '残高' },
+  amountSign: 'expense-positive', kindRules: [],
+};
+const bankAccount: Account = {
+  id: 'a_bank', name: '銀行A', type: 'bank', ownerId: 'm_1', definitionId: 'bank_t',
+  primaryHolderId: 'm_1', cutoverDate: '', mfAliases: [],
+};
+const BANK_CSV = '日付,摘要,出金,残高\n2026/12/01,A,100,9900\n2026/12/03,B,200,9700\n2026/12/03,C,300,9400\n2026/12/02,D,50,9850\n';
 const CARD_CSV = '利用日,利用先,利用金額\n2026/12/01,ローソン,1280\n2026/12/02,スーパー,3000\n2026/12/02,スーパー,3000\n';
 const MF_CSV = '"計算対象","日付","内容","金額（円）","保有金融機関","大項目","中項目","メモ","振替","ID"\n'
   + '"1","2026/12/03","ローソン","-1280","テスト楽天カード","食費","コンビニ","","0","id-001"\n'
@@ -35,7 +46,7 @@ async function setup(opts: { accounts?: Account[]; slow?: boolean; failHousehold
   const personal = new PersonalRepo(pStore);
   const household = new HouseholdRepo(hStore);
   await personal.saveAccounts(opts.accounts ?? [account]);
-  await personal.saveDefinitions([cardDef]);
+  await personal.saveDefinitions([cardDef, bankDef]);
   let release: () => void = () => {};
   if (opts.slow) {
     const orig = personal.addTransactions.bind(personal);
@@ -266,5 +277,14 @@ describe('Import screen', () => {
     await waitFor(() => expect(t.onDone).toHaveBeenCalledTimes(2));
     expect((await t.personal.load()).accounts[0].cutoverDate).toBe('2026-12-01');
     expect((await t.personal.load()).transactions).toHaveLength(3);
+  });
+
+  it('writes one balance per account: the latest date, last row of that date', async () => {
+    const t = await setup({ accounts: [bankAccount] });
+    t.pick('bank.csv', BANK_CSV);
+    await screen.findByText('追加');
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await waitFor(() => expect(t.onDone).toHaveBeenCalled());
+    expect((await t.personal.load()).balances).toEqual([{ accountId: 'a_bank', date: '2026-12-03', balance: 9400 }]);
   });
 });

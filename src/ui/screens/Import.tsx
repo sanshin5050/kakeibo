@@ -7,6 +7,7 @@ import { parseCsv } from '../../import/csv';
 import { decodeBytes } from '../../import/decode';
 import { applyDefinition } from '../../import/definition';
 import { detectDefinition } from '../../import/detect';
+import { latestBalances } from '../../import/balance';
 import { planMfImport } from '../../import/mfPlan';
 import { planImport, type ImportPlan } from '../../import/plan';
 import { randomId } from '../../domain/ids';
@@ -208,6 +209,9 @@ export function Import(props: ImportProps) {
       const mine = new Set(household.transactions.filter((h) => h.ownerId === me.id).map((h) => h.id));
       await repos.household.deleteTransactions(plan.removeIds.filter((id) => mine.has(id)));
       await repos.household.addTransactions(pushToHousehold(plan.toAdd, household.transactions, me.id));
+      const balances = latestBalances(parsed?.rows ?? [], (r) => (isMf ? mfAccountFor(r.institution ?? '').id : accountId))
+        .filter((b) => !personal.balances.some((x) => x.accountId === b.accountId && x.date === b.date && x.balance === b.balance));
+      await repos.personal.addBalances(balances);
       await repos.personal.addImportLog({
         fileName: loaded.fileName, at: now(), added: plan.toAdd.length, duplicates: plan.duplicates,
       });
