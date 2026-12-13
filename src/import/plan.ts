@@ -2,6 +2,7 @@ import type { Account, ImportDefinition, Kind, ParsedRow, Transaction } from '..
 import { assignDedupKeys } from '../domain/dedup';
 import { normalizeMerchant } from '../domain/normalize';
 import { newId } from '../domain/ids';
+import { MF_DEFINITION } from './builtin/mf';
 
 export interface ImportContext {
   account: Account;
@@ -25,11 +26,9 @@ export interface ImportPlan {
   period: { from: string; to: string } | null;
 }
 
-const MF_ID = 'mf_me';
-
 export function planImport(rows: ParsedRow[], skipped: number[], ctx: ImportContext): ImportPlan {
   const { account, definition, existing } = ctx;
-  const isMf = definition.id === MF_ID;
+  const isMf = definition.id === MF_DEFINITION.id;
 
   let newCutoverDate: string | null = null;
   if (!isMf && account.cutoverDate === '' && rows.length > 0) {
@@ -37,9 +36,10 @@ export function planImport(rows: ParsedRow[], skipped: number[], ctx: ImportCont
   }
   const cutover = account.cutoverDate || newCutoverDate || '';
 
-  const removeIds = newCutoverDate
+  const newCutover = newCutoverDate;
+  const removeIds = newCutover
     ? existing
-        .filter((t) => t.source === MF_ID && t.accountId === account.id && t.date >= newCutoverDate!)
+        .filter((t) => t.source === MF_DEFINITION.id && t.accountId === account.id && t.date >= newCutover)
         .map((t) => t.id)
     : [];
   const removed = new Set(removeIds);

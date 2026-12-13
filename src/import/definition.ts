@@ -17,8 +17,9 @@ export function parseDate(s: string): string | null {
 
 function parseAmount(s: string): number | null {
   const t = s.normalize('NFKC').replace(/[−ー]/g, '-').replace(/[,円¥\s]/g, '');
-  if (!/^[-+]?\d+$/.test(t)) return null;
-  return Number(t) || 0;
+  const m = /^([-+]?\d+)(?:\.0+)?$/.exec(t);
+  if (!m) return null;
+  return Number(m[1]) || 0;
 }
 
 export function applyDefinition(
@@ -70,7 +71,10 @@ export function applyDefinition(
     if (cell(r, idx.transferFlag) === '1') kind = 'transfer';
     if (!kind) {
       const m = normalizeMerchant(merchantRaw);
-      kind = def.kindRules.find((k) => k.contains !== '' && m.includes(normalizeMerchant(k.contains)))?.kind;
+      kind = def.kindRules.find((k) => {
+        const needle = normalizeMerchant(k.contains);
+        return needle !== '' && m.includes(needle);
+      })?.kind;
     }
     if (!kind && amount > 0 && major === '収入') kind = 'income';
     if (!kind && amount < 0) kind = 'expense';

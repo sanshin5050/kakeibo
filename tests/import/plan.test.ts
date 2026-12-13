@@ -49,6 +49,11 @@ describe('planImport cutover', () => {
     expect(p.newCutoverDate).toBe('2026-12-01');
     expect(p.removeIds).toEqual(['m2']);
   });
+  it('mf rows of a different account are not removed', () => {
+    const other = { ...mf('m9', '2026-12-02'), accountId: 'acc2' };
+    const p = planImport([row(2, '2026-12-01', -100)], [], ctx({ existing: [other, mf('m1', '2026-12-02')] }));
+    expect(p.removeIds).toEqual(['m1']);
+  });
   it('removed mf rows do not count as duplicates of the new csv rows', () => {
     const m = mf('m2', '2026-12-02');
     const csv = row(2, '2026-12-02', -100, m.merchantRaw);

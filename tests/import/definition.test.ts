@@ -51,6 +51,16 @@ describe('applyDefinition hardening', () => {
     const r = applyDefinition([header, ['2026/12/1', 'A', '100']], def);
     expect(r.rows[0].kind).toBe('expense');
   });
+  it('kindRule that is empty after normalization never matches', () => {
+    const def = { ...base, kindRules: [{ contains: '　 ', kind: 'transfer' as const }] };
+    const r = applyDefinition([header, ['2026/12/1', 'A', '100']], def);
+    expect(r.rows[0].kind).toBe('expense');
+  });
+  it('accepts all-zero decimal amounts, skips other decimals', () => {
+    const r = applyDefinition([header, ['2026/12/1', 'A', '1,280.00'], ['2026/12/1', 'B', '１２８０．００'], ['2026/12/1', 'C', '12.5'], ['2026/12/1', 'D', '1280.']], base);
+    expect(r.rows.map((x) => x.amount)).toEqual([-1280, -1280]);
+    expect(r.skipped).toEqual([4, 5]);
+  });
   it('valid date with empty amount is skipped', () => {
     const r = applyDefinition([header, ['2026/12/1', 'A', '']], base);
     expect(r.rows).toEqual([]);
