@@ -89,8 +89,15 @@ export async function buildDemo(nowIso: string): Promise<DemoData> {
     const lastDay = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
     const clamp = (d: number) => Math.min(d, back === 0 ? today : lastDay);
     const dateOf = (d: number) => `${month}-${String(clamp(d)).padStart(2, '0')}`;
-    budgets.push({ month, groupId: 'g_parents', amount: 250000, major: '' });
-    budgets.push({ month, groupId: 'g_me', amount: 120000, major: '' });
+    if (back === 2) {
+      // Set once two months ago: later months inherit these through carry-forward.
+      budgets.push({ month, groupId: 'g_parents', amount: 250000, major: '' });
+      budgets.push({ month, groupId: 'g_me', amount: 120000, major: '' });
+      budgets.push({ month, groupId: 'g_parents', amount: 60000, major: '食費' });
+      budgets.push({ month, groupId: 'g_parents', amount: 15000, major: '日用品' });
+      budgets.push({ month, groupId: 'g_me', amount: 20000, major: '水道・光熱費' });
+      budgets.push({ month, groupId: 'g_me', amount: 5000, major: '交通費' });
+    }
 
     for (const s of MONTHLY) {
       if (s.merchant === 'ショップZ' && back === 1) continue;

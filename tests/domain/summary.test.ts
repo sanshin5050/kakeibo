@@ -51,6 +51,25 @@ describe('summarizeHouseholdMonth', () => {
     expect(g(s, 'parents').rate).toBeCloseTo(0.728);
     expect(g(s, 'self').rate).toBeNull();
   });
+  it('group budgets carry forward from earlier months', () => {
+    const s = sum([htx({ amount: -1000 })], [{ month: '2026-10', groupId: 'parents', amount: 4000, major: '' }]);
+    expect(g(s, 'parents').budget).toBe(4000);
+    expect(g(s, 'parents').remaining).toBe(3000);
+  });
+  it('byMajor carries category budget, spent, remaining and rate', () => {
+    const s = sum([htx({ amount: -6000 }), htx({ id: '2', major: '日用品', amount: -500 })], [
+      { month: '2026-10', groupId: 'parents', amount: 5000, major: '食費' },
+    ]);
+    const food = s.byMajor.find((m) => m.major === '食費')!;
+    expect(food).toMatchObject({ spent: 6000, budget: 5000, remaining: -1000 });
+    expect(food.rate).toBeCloseTo(1.2);
+    expect(s.byMajor.find((m) => m.major === '日用品')).toMatchObject({ budget: null, remaining: null, rate: null });
+  });
+  it('budgeted majors with no spending still appear, after spenders', () => {
+    const s = sum([htx({ major: '日用品', amount: -500 })], [{ month: M, groupId: 'parents', amount: 9000, major: '食費' }]);
+    expect(s.byMajor.map((m) => [m.major, m.spent])).toEqual([['日用品', 500], ['食費', 0]]);
+    expect(s.byMajor[1]).toMatchObject({ budget: 9000, remaining: 9000, rate: 0 });
+  });
   it('uses default group for unlisted majors, counts unclassified, sorts byMajor', () => {
     const s = sum([htx({ major: '未分類', amount: -100 }), htx({ id: '2', major: '日用品', amount: -500 }), htx({ id: '3' })]);
     expect(g(s, 'self').spent).toBe(600);

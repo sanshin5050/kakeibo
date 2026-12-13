@@ -1,9 +1,15 @@
+import { effectiveBudgets } from './budget';
 import type { Budget, CategoryMajor, Group, HouseholdTransaction, Member, Transaction } from './types';
 
 export interface GroupSummary { groupId: string; budget: number; spent: number; remaining: number; rate: number | null }
+export interface MajorSummary {
+  major: string; spent: number;
+  /** Effective category budget (carried forward), or null when the category has none. */
+  budget: number | null; remaining: number | null; rate: number | null;
+}
 export interface HouseholdMonthSummary {
   month: string; total: number; groups: GroupSummary[];
-  byMajor: { major: string; spent: number }[];
+  byMajor: MajorSummary[];
   crossPayments: { payerGroupId: string; ownerGroupId: string; amount: number }[];
   unclassified: number;
 }
@@ -16,6 +22,7 @@ export function summarizeHouseholdMonth(
   const payerGroup = new Map(members.map((m) => [m.id, m.groupId]));
   const spentByGroup = new Map<string, number>();
   const byMajor = new Map<string, number>();
+  const eff = effectiveBudgets(budgets, month);
   const cross = new Map<string, { payerGroupId: string; ownerGroupId: string; amount: number }>();
   let total = 0;
   let unclassified = 0;
@@ -39,15 +46,21 @@ export function summarizeHouseholdMonth(
     month,
     total,
     groups: groups.map((gr) => {
-      const budget = budgets
-        .filter((b) => b.month === month && b.groupId === gr.id && b.major === '')
-        .reduce((s, b) => s + b.amount, 0);
+      const budget = eff.groups.get(gr.id) ?? 0;
       const spent = spentByGroup.get(gr.id) ?? 0;
       return { groupId: gr.id, budget, spent, remaining: budget - spent, rate: budget > 0 ? spent / budget : null };
     }),
-    byMajor: [...byMajor]
-      .filter(([, spent]) => spent !== 0)
-      .map(([major, spent]) => ({ major, spent }))
+    byMajor: [...new Set([...byMajor.keys(), ...eff.majors.keys()])]
+      .map((major) => {
+        const spent = byMajor.get(major) ?? 0;
+        const budget = eff.majors.get(major) ?? null;
+        return {
+          major, spent, budget,
+          remaining: budget === null ? null : budget - spent,
+          rate: budget === null ? null : spent / budget,
+        };
+      })
+      .filter((m) => m.spent !== 0 || m.budget !== null)
       .sort((a, b) => b.spent - a.spent || (a.major < b.major ? -1 : a.major > b.major ? 1 : 0)),
     crossPayments: [...cross.values()].filter((c) => c.amount !== 0),
     unclassified,

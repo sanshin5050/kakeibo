@@ -3,24 +3,44 @@ import { yen } from './TxList';
 
 const money = (n: number) => (n < 0 ? `−${yen(-n)}` : yen(n));
 
+export interface MeterRow {
+  major: string; spent: number; count?: number;
+  budget?: number | null; remaining?: number | null; rate?: number | null;
+}
+
 /** 費目別: one tappable row per 大項目. `active` is the filtered 大項目 (or '未分類'). */
 export function CategoryMeter({ rows, total, active, onPick, empty = 'この月の支出はまだありません' }: {
-  rows: { major: string; spent: number; count?: number }[]; total: number;
+  rows: MeterRow[]; total: number;
   active?: string | null; onPick?: (major: string) => void; empty?: string;
 }) {
   if (rows.length === 0) return <p class="muted">{empty}</p>;
   return (
     <ul class="meter-list" aria-label="費目別">
       {withShare(rows, total).map((r) => {
+        const hasBudget = r.budget !== null && r.budget !== undefined && r.rate !== null && r.rate !== undefined;
+        const over = hasBudget && (r.rate as number) > 1;
         const inner = (
           <>
             <span class="meter-head">
               <span class="dot" aria-hidden="true" />
               <span class="meter-name">{r.major}{r.count !== undefined ? ` ${r.count}件` : ''}</span>
-              <span class="num">{money(r.spent)}</span>
-              <span class="num share">{r.share === null ? '' : `${Math.round(r.share * 100)}%`}</span>
+              {hasBudget
+                ? <span class="num">{`${money(r.spent)} / ${yen(r.budget as number)}`}</span>
+                : <>
+                    <span class="num">{money(r.spent)}</span>
+                    <span class="num share">{r.share === null ? '' : `${Math.round(r.share * 100)}%`}</span>
+                  </>}
             </span>
-            <span class="thin" aria-hidden="true"><span style={{ width: `${Math.round(r.rel * 100)}%` }} /></span>
+            <span class={over ? 'thin over' : 'thin'} aria-hidden="true">
+              <span style={{ width: `${hasBudget ? Math.min(100, Math.round((r.rate as number) * 100)) : Math.round(r.rel * 100)}%` }} />
+            </span>
+            {hasBudget && (
+              <span class="meter-sub">
+                {over
+                  ? <span class="over-text">{`${yen(-(r.remaining as number))} 超過`}</span>
+                  : `残り ${yen(r.remaining as number)}・${Math.round((r.rate as number) * 100)}%`}
+              </span>
+            )}
           </>
         );
         return (

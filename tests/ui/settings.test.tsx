@@ -126,19 +126,35 @@ describe('Settings', () => {
     expect(within(s).getByText('メンバーの変更は家計の代表だけができます')).toBeTruthy();
   });
 
-  it('copy last month budget', async () => {
+  it('saves a category budget row with the owner group, and shows the carried value as placeholder', async () => {
     const { household } = await setup({
-      budgets: [{ month: '2026-11', groupId: 'g_1', amount: 30000, major: '' }],
+      budgets: [{ month: '2026-11', groupId: 'g_1', amount: 30000, major: '食費' }],
     });
-    fireEvent.click(within(sec('予算')).getByRole('button', { name: '先月と同じ' }));
+    const s = sec('予算');
+    expect((within(s).getByLabelText('食費の予算') as HTMLInputElement).placeholder).toBe('¥30,000（前月から）');
+    input(s, '食費の予算', '45000');
+    fireEvent.click(within(s).getByRole('button', { name: '保存' }));
     await waitFor(async () => expect((await household.load()).budgets).toContainEqual(
-      { month: '2026-12', groupId: 'g_1', amount: 30000, major: '' }));
+      { month: '2026-12', groupId: 'g_1', amount: 45000, major: '食費' }));
+    expect((await household.load()).budgets).toContainEqual({ month: '2026-11', groupId: 'g_1', amount: 30000, major: '食費' });
   });
 
-  it('copy last month shows a note when there is nothing to copy', async () => {
-    await setup();
-    fireEvent.click(within(sec('予算')).getByRole('button', { name: '先月と同じ' }));
-    await screen.findByText('先月の予算がありません');
+  it('shows the category total against the group budget and warns when over', async () => {
+    await setup({ budgets: [{ month: '2026-12', groupId: 'g_1', amount: 10000, major: '' }] });
+    const s = sec('予算');
+    expect(within(s).getByText('費目の予算の合計 ¥0 / 担当の予算 ¥10,000')).toBeTruthy();
+    input(s, '食費の予算', '12000');
+    expect(within(s).getByText('費目の予算の合計 ¥12,000 / 担当の予算 ¥10,000')).toBeTruthy();
+    expect(within(s).getByText('費目の予算の合計が担当の予算を超えています')).toBeTruthy();
+  });
+
+  it('rejects a non-integer category budget', async () => {
+    const { household } = await setup();
+    const s = sec('予算');
+    input(s, '食費の予算', '12.5');
+    fireEvent.click(within(s).getByRole('button', { name: '保存' }));
+    await screen.findByText('食費の予算は0以上の整数で入力してください');
+    expect((await household.load()).budgets).toEqual([]);
   });
 
   it('saving a budget keeps other months and per-major rows', async () => {

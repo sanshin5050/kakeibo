@@ -6,7 +6,7 @@ import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '.
 import { BudgetBars } from '../components/BudgetBars';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { TrendChart } from '../components/TrendChart';
-import { CategoryMeter } from '../components/CategoryMeter';
+import { CategoryMeter, type MeterRow } from '../components/CategoryMeter';
 import { MonthBar } from '../components/MonthBar';
 import { TxList, yen } from '../components/TxList';
 import { diffLabel, shiftMonth } from '../view';
@@ -150,13 +150,15 @@ export function Household({ me, personal, household, repos, now, onDone }: House
   // 未分類 rows stay reachable even when they net to 0 or less (e.g. only a refund).
   const meterRows = useMemo(() => {
     const un = transactions.filter((t) => t.month === month && !t.excluded && t.major === '未分類');
-    const rows: { major: string; spent: number; count?: number }[] = summary.byMajor.map((m) => (
+    const rows: MeterRow[] = summary.byMajor.map((m) => (
       m.major === '未分類' ? { ...m, count: un.length } : m));
     if (un.length > 0 && !rows.some((m) => m.major === '未分類')) {
       rows.push({ major: '未分類', spent: un.reduce((a, t) => a - t.amount, 0), count: un.length });
     }
     return rows;
   }, [month, transactions, summary]);
+  const budgetedCount = meterRows.filter((m) => m.budget !== null && m.budget !== undefined).length;
+  const overCount = meterRows.filter((m) => m.rate !== null && m.rate !== undefined && m.rate > 1).length;
   const clearFilter = () => { setOnlyUnclassified(false); setMajorFilter(null); };
   const activeFilter = onlyUnclassified ? '未分類' : majorFilter;
 
@@ -182,6 +184,13 @@ export function Household({ me, personal, household, repos, now, onDone }: House
         </div>
         <div class="card">
           <h2>費目別</h2>
+          <p class="legend-note">予算のある費目は 使った額 / 予算</p>
+          {budgetedCount > 0 && (
+            <p class="budget-line">
+              予算対比：予算のある費目 {budgetedCount}件中{' '}
+              <span class={overCount > 0 ? 'over-text' : undefined}>{overCount}件</span>が超過
+            </p>
+          )}
           <CategoryMeter rows={meterRows} total={summary.total}
             active={activeFilter} onPick={pickMajor} />
         </div>

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Household } from '../../src/ui/screens/Household';
@@ -6,7 +6,7 @@ import { MemoryTableStore } from '../../src/store/memoryStore';
 import { ensureSchema } from '../../src/store/ensureSchema';
 import { HOUSEHOLD_SHEETS, PERSONAL_SHEETS } from '../../src/store/schema';
 import { HouseholdRepo, PersonalRepo, type HouseholdData, type PersonalData } from '../../src/store/repo';
-import type { HouseholdTransaction, Member, Rule, Transaction } from '../../src/domain/types';
+import type { Budget, HouseholdTransaction, Member, Rule, Transaction } from '../../src/domain/types';
 
 afterEach(cleanup);
 
@@ -28,7 +28,7 @@ function htx(id: string, over: Partial<HouseholdTransaction> = {}): HouseholdTra
   return { ...(rest as Omit<Transaction, 'kind' | 'household'>), ownerId: 'm_1', registeredBy: 'm_1', excluded: false, ...over };
 }
 
-async function setup(opts: { htxs: HouseholdTransaction[]; ptxs?: Transaction[]; rules?: Rule[] }) {
+async function setup(opts: { htxs: HouseholdTransaction[]; ptxs?: Transaction[]; rules?: Rule[]; extraBudgets?: Budget[] }) {
   const pStore = new MemoryTableStore();
   const hStore = new MemoryTableStore();
   await ensureSchema(pStore, PERSONAL_SHEETS);
@@ -42,7 +42,7 @@ async function setup(opts: { htxs: HouseholdTransaction[]; ptxs?: Transaction[];
     { major: '日用品', minors: ['雑貨'], groupId: 'g_2' },
     { major: '未分類', minors: [], groupId: '' },
   ]);
-  await household.saveBudgets([{ month: '2026-12', groupId: 'g_1', amount: 10000, major: '' }]);
+  await household.saveBudgets([{ month: '2026-12', groupId: 'g_1', amount: 10000, major: '' }, ...(opts.extraBudgets ?? [])]);
   await household.saveSettings({ defaultGroupId: 'g_1' });
   if (opts.rules) await household.saveRules(opts.rules);
   await household.addTransactions(opts.htxs);
@@ -76,6 +76,19 @@ describe('Household screen', () => {
     expect(screen.getByText('予算なし')).toBeTruthy();
     expect(screen.getByText('夫が妻の分を立て替え ¥800')).toBeTruthy();
     expect(screen.getByLabelText('過去12か月の推移')).toBeTruthy();
+  });
+
+  it('shows category budget vs actual with an over-budget marker', async () => {
+    await setup({
+      htxs: [htx('t1', { major: '食費', amount: -12000 }), htx('t2', { major: '日用品', amount: -800 })],
+      extraBudgets: [{ month: '2026-10', groupId: 'g_1', amount: 10000, major: '食費' }],
+    });
+    const meter = within(screen.getByLabelText('費目別'));
+    expect(meter.getByText('¥12,000 / ¥10,000')).toBeTruthy();
+    expect(meter.getByText('¥2,000 超過')).toBeTruthy();
+    expect(document.body.textContent).toContain('予算対比：予算のある費目 1件中 1件が超過');
+    // no budget: plain amount and share
+    expect(screen.getByLabelText('日用品で絞り込み').textContent).toContain('¥800');
   });
 
   it('switches month', async () => {

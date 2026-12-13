@@ -155,6 +155,11 @@ fieldset { border: 1px solid var(--border); border-radius: var(--radius-sm); mar
 .bar::-moz-progress-bar { background: var(--accent); border-radius: 4px; }
 .bar.over::-webkit-progress-value { background: var(--critical); }
 .bar.over::-moz-progress-bar { background: var(--critical); }
+.thin.over > span { background: var(--critical); }
+.meter-btn .meter-sub { display: block; margin: 4px 4px 0; }
+.over-text { color: var(--critical); font-weight: 600; }
+.legend-note { font-size: 0.8rem; color: var(--text-2); margin: -6px 0 8px; }
+.budget-line { font-size: 0.85rem; margin: 0 0 8px; }
 .acct-list { display: flex; flex-direction: column; }
 .acct { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .acct:last-child { border-bottom: 0; }
@@ -254,3 +259,6 @@ table.stack { width: 100%; }
   .col-side.card { margin-bottom: 12px; }
   .col-main > .month-bar { max-width: none; }
 }
+.budget-group { display: flex; flex-direction: column; gap: 8px; }
+.budget-group h4 { margin: 8px 0 0; font-size: 0.9rem; }
+.warn { color: var(--critical); }

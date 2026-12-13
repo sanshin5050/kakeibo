@@ -2,10 +2,12 @@ import { useEffect, useState } from 'preact/hooks';
 import { randomId } from '../../domain/ids';
 import { localDate } from '../../domain/time';
 import type { Account, AccountType, Budget, CategoryMajor, Group, Kind, Member, Rule } from '../../domain/types';
+import { effectiveBudgets } from '../../domain/budget';
 import { BUILTIN_DEFINITIONS } from '../../import/builtin';
 import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '../../store/repo';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { TypeSelect } from '../components/MfMapping';
+import { yen } from '../components/TxList';
 
 export interface SettingsProps {
   me: Member;
@@ -62,7 +64,8 @@ export function Settings({ me, personal, household, repos, share, now, onDone }:
         onRemoved={() => setNote(DRIVE_NOTE)} />
       <GroupsSection groups={groups} repos={repos} ctl={ctl} />
       <CategoriesSection household={household} repos={repos} ctl={ctl} />
-      <BudgetSection month0={localDate(now()).slice(0, 7)} groups={groups} budgets={budgets} repos={repos} ctl={ctl} />
+      <BudgetSection month0={localDate(now()).slice(0, 7)} groups={groups} categories={categories}
+        defaultGroupId={household.settings.defaultGroupId ?? ''} budgets={budgets} repos={repos} ctl={ctl} />
       <RulesSection rules={rules} categories={categories} accounts={personal.accounts} repos={repos} ctl={ctl} />
       <DefinitionsSection personal={personal} repos={repos} ctl={ctl} />
     </div>
@@ -310,36 +313,49 @@ function CategoriesSection({ household, repos, ctl }: { household: HouseholdData
   );
 }
 
-function BudgetSection({ month0, groups, budgets, repos, ctl }: {
-  month0: string; groups: Group[]; budgets: Budget[]; repos: SettingsProps['repos']; ctl: Ctl;
+function BudgetSection({ month0, groups, categories, defaultGroupId, budgets, repos, ctl }: {
+  month0: string; groups: Group[]; categories: CategoryMajor[]; defaultGroupId: string; budgets: Budget[];
+  repos: SettingsProps['repos']; ctl: Ctl;
 }) {
   const [month, setMonth] = useState(month0);
-  const fromBudgets = () => Object.fromEntries(groups.map((g) => [
-    g.id, String(budgets.find((b) => b.month === month && b.major === '' && b.groupId === g.id)?.amount ?? ''),
-  ]));
+  const budgeted = categories.filter((c) => c.major !== '未分類' && c.major !== '収入');
+  const ownerOf = (c: CategoryMajor) => c.groupId || defaultGroupId;
+  const groupKey = (id: string) => `g:${id}`;
+  const majorKey = (m: string) => `m:${m}`;
+  // What this month's own rows say ('' = no row for the month).
+  const fromBudgets = () => {
+    const d: Record<string, string> = {};
+    for (const g of groups) d[groupKey(g.id)] = String(budgets.find((b) => b.month === month && b.major === '' && b.groupId === g.id)?.amount ?? '');
+    for (const c of budgeted) d[majorKey(c.major)] = String(budgets.find((b) => b.month === month && b.major === c.major)?.amount ?? '');
+    return d;
+  };
   const [draft, setDraft] = useState<Record<string, string>>(fromBudgets);
-  useEffect(() => setDraft(fromBudgets()), [month, budgets, groups]);
-  const others = (all: Budget[], m: string) => all.filter((b) => !(b.month === m && b.major === ''));
+  useEffect(() => setDraft(fromBudgets()), [month, budgets, groups, categories]);
+  // What carries in from earlier months (shown as the placeholder).
+  const carried = effectiveBudgets(budgets, shiftMonth(month, -1));
+  const placeholder = (n: number | undefined) => (n === undefined ? '' : `${yen(n)}（前月から）`);
+  const applied = (key: string, carry: number | undefined) => {
+    const t = (draft[key] ?? '').trim();
+    return t === '' ? (carry ?? 0) : /^\d+$/.test(t) ? Number(t) : 0;
+  };
 
   function save() {
     const rows: Budget[] = [];
     for (const g of groups) {
-      const t = (draft[g.id] ?? '').trim();
+      const t = (draft[groupKey(g.id)] ?? '').trim();
       if (t === '') continue;
       if (!/^\d+$/.test(t)) { ctl.fail(`${g.name}の予算は0以上の整数で入力してください`); return; }
       rows.push({ month, groupId: g.id, amount: Number(t), major: '' });
     }
+    for (const c of budgeted) {
+      const t = (draft[majorKey(c.major)] ?? '').trim();
+      if (t === '') continue;
+      if (!/^\d+$/.test(t)) { ctl.fail(`${c.major}の予算は0以上の整数で入力してください`); return; }
+      rows.push({ month, groupId: ownerOf(c), amount: Number(t), major: c.major });
+    }
     void ctl.run(async () => {
       const fresh = (await repos.household.load()).budgets;
-      await repos.household.saveBudgets([...others(fresh, month), ...rows]);
-    });
-  }
-  function copyLast() {
-    void ctl.run(async () => {
-      const fresh = (await repos.household.load()).budgets;
-      const prev = fresh.filter((b) => b.month === shiftMonth(month, -1) && b.major === '');
-      if (prev.length === 0) { ctl.info('先月の予算がありません'); return; }
-      await repos.household.saveBudgets([...others(fresh, month), ...prev.map((b) => ({ ...b, month }))]);
+      await repos.household.saveBudgets([...fresh.filter((b) => b.month !== month), ...rows]);
     });
   }
 
@@ -351,14 +367,37 @@ function BudgetSection({ month0, groups, budgets, repos, ctl }: {
         <strong>{month}</strong>
         <button type="button" disabled={ctl.busy} onClick={() => setMonth(shiftMonth(month, 1))}>次の月</button>
       </div>
+      <p class="meter-sub">空欄は前の月の予算がそのまま続きます。やめるときは 0 を入れてください。</p>
+      <h3>担当グループの予算</h3>
       {groups.map((g) => (
         <label key={g.id}>{g.name}{' '}
-          <input type="number" min="0" step="1" aria-label={`${g.name}の予算`} value={draft[g.id] ?? ''} disabled={ctl.busy}
-            onInput={(e) => setDraft({ ...draft, [g.id]: val(e) })} />
+          <input type="number" min="0" step="1" aria-label={`${g.name}の予算`} value={draft[groupKey(g.id)] ?? ''}
+            placeholder={placeholder(carried.groups.get(g.id))} disabled={ctl.busy}
+            onInput={(e) => setDraft({ ...draft, [groupKey(g.id)]: val(e) })} />
         </label>
       ))}
+      <h3>費目ごとの予算</h3>
+      {groups.map((g) => {
+        const cats = budgeted.filter((c) => ownerOf(c) === g.id);
+        if (cats.length === 0) return null;
+        const sum = cats.reduce((a, c) => a + applied(majorKey(c.major), carried.majors.get(c.major)), 0);
+        const gb = applied(groupKey(g.id), carried.groups.get(g.id));
+        return (
+          <div key={g.id} class="budget-group">
+            <h4>{g.name}</h4>
+            {cats.map((c) => (
+              <label key={c.major}>{c.major}{' '}
+                <input type="number" min="0" step="1" aria-label={`${c.major}の予算`} value={draft[majorKey(c.major)] ?? ''}
+                  placeholder={placeholder(carried.majors.get(c.major))} disabled={ctl.busy}
+                  onInput={(e) => setDraft({ ...draft, [majorKey(c.major)]: val(e) })} />
+              </label>
+            ))}
+            <p class="meter-sub">費目の予算の合計 {yen(sum)} / 担当の予算 {gb > 0 ? yen(gb) : 'なし'}</p>
+            {gb > 0 && sum > gb && <p class="meter-sub warn">費目の予算の合計が担当の予算を超えています</p>}
+          </div>
+        );
+      })}
       <button type="button" class="primary" disabled={ctl.busy} onClick={save}>保存</button>
-      <button type="button" disabled={ctl.busy} onClick={copyLast}>先月と同じ</button>
     </section>
   );
 }
