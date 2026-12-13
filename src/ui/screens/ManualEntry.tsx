@@ -1,3 +1,4 @@
+import { localDate } from '../../domain/time';
 import { useState } from 'preact/hooks';
 import type { Account, Member, Transaction } from '../../domain/types';
 import { classify } from '../../domain/classify';
@@ -20,7 +21,7 @@ export interface ManualEntryProps {
 const CASH_AUTO = '__cash_auto__';
 
 export function ManualEntry({ me, personal, household, repos, now, onDone }: ManualEntryProps) {
-  const [date, setDate] = useState(() => now().slice(0, 10));
+  const [date, setDate] = useState(() => localDate(now()));
   const [amount, setAmount] = useState('');
   const [merchant, setMerchant] = useState('');
   const [kind, setKind] = useState<'expense' | 'income'>('expense');
@@ -75,7 +76,7 @@ export function ManualEntry({ me, personal, household, repos, now, onDone }: Man
         await repos.personal.addTransactions([t]);
         if (t.kind === 'expense' && t.household) await repos.household.addTransactions([toHousehold(t, me.id, me.id)]);
       } else {
-        await repos.household.addTransactions([toHousehold(t, payerId, me.id)]);
+        await repos.household.addTransactions([{ ...toHousehold(t, payerId, me.id), excluded: !(t.kind === 'expense' && t.household) }]);
       }
       setAmount('');
       setMerchant('');

@@ -6,7 +6,7 @@ import { MemoryTableStore } from '../../src/store/memoryStore';
 import { ensureSchema } from '../../src/store/ensureSchema';
 import { HOUSEHOLD_SHEETS, PERSONAL_SHEETS } from '../../src/store/schema';
 import { HouseholdRepo, PersonalRepo, type HouseholdData, type PersonalData } from '../../src/store/repo';
-import type { Account, Member } from '../../src/domain/types';
+import type { Account, Member, Rule } from '../../src/domain/types';
 
 afterEach(cleanup);
 
@@ -16,7 +16,7 @@ const cash: Account = {
   id: 'a_cash', name: '現金', type: 'cash', ownerId: 'm_1', definitionId: '', primaryHolderId: 'm_1', cutoverDate: '', mfAliases: [],
 };
 
-async function setup(opts: { withCash?: boolean } = {}) {
+async function setup(opts: { withCash?: boolean; rules?: Rule[] } = {}) {
   const pStore = new MemoryTableStore();
   const hStore = new MemoryTableStore();
   await ensureSchema(pStore, PERSONAL_SHEETS);
@@ -29,6 +29,7 @@ async function setup(opts: { withCash?: boolean } = {}) {
     { major: '食費', minors: ['コンビニ'], groupId: 'g_1' },
     { major: '未分類', minors: [], groupId: '' },
   ]);
+  if (opts.rules) await household.saveRules(opts.rules);
   if (opts.withCash !== false) await personal.saveAccounts([cash]);
   const init = { p: await personal.load(), h: await household.load() };
   let doneCount = 0;
@@ -138,5 +139,27 @@ describe('ManualEntry', () => {
     fireEvent.click(screen.getByText('登録'));
     await waitFor(() => screen.getByRole('alert'));
     expect((await personal.load()).transactions.length).toBe(0);
+  });
+});
+
+describe('ManualEntry defaults and exclusion', () => {
+  it('default date comes from localDate', async () => {
+    await setup();
+    const d = new Date('2026-12-13T00:00:00.000Z');
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const expected = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    expect((screen.getByLabelText('利用日') as HTMLInputElement).value).toBe(expected);
+  });
+
+  it('proxy entry matching an exclude rule is written excluded', async () => {
+    const { household } = await setup({ rules: [{
+      priority: 10, match: 'contains', keyword: 'スーパー', accountId: '', major: '食費', minor: '',
+      kind: '', excludeFromHousehold: true,
+    }] });
+    fireEvent.change(screen.getByLabelText('支払者'), { target: { value: 'm_2' } });
+    fill('800', 'スーパー');
+    fireEvent.click(screen.getByText('登録'));
+    await waitFor(async () => expect((await household.load()).transactions.length).toBe(1));
+    expect((await household.load()).transactions[0].excluded).toBe(true);
   });
 });

@@ -1,3 +1,4 @@
+import { localDate } from '../../domain/time';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Account, AccountType, ImportDefinition, Member } from '../../domain/types';
 import { classify } from '../../domain/classify';
@@ -82,7 +83,7 @@ export function Import(props: ImportProps) {
   const [accountId, setAccountId] = useState('');
   const [mapping, setMapping] = useState<Record<string, string>>({});
   const [drafts, setDrafts] = useState<Record<string, { name: string; type: AccountType }>>({});
-  const [fromMonth, setFromMonth] = useState(now().slice(0, 7));
+  const [fromMonth, setFromMonth] = useState(localDate(now()).slice(0, 7));
   const newIds = useRef<Record<string, string>>({});
 
   useEffect(() => { setAccounts(personal.accounts); }, [personal.accounts]);

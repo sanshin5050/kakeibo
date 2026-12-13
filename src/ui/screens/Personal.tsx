@@ -1,3 +1,4 @@
+import { localDate } from '../../domain/time';
 import { useMemo, useState } from 'preact/hooks';
 import type { HouseholdTransaction, Kind, Member, Transaction } from '../../domain/types';
 import { monthlyTrend, summarizePersonalMonth } from '../../domain/summary';
@@ -25,7 +26,7 @@ function shiftMonth(m: string, d: number): string {
 }
 
 export function Personal({ me, personal, household, repos, now, onDone }: PersonalProps) {
-  const [month, setMonth] = useState(() => now().slice(0, 7));
+  const [month, setMonth] = useState(() => localDate(now()).slice(0, 7));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const { transactions, accounts, balances } = personal;
