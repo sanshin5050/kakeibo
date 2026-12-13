@@ -1,0 +1,171 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { useState } from 'preact/hooks';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Import } from '../../src/ui/screens/Import';
+import { MemoryTableStore } from '../../src/store/memoryStore';
+import { ensureSchema } from '../../src/store/ensureSchema';
+import { HOUSEHOLD_SHEETS, PERSONAL_SHEETS } from '../../src/store/schema';
+import { HouseholdRepo, PersonalRepo, type HouseholdData, type PersonalData } from '../../src/store/repo';
+import type { Account, ImportDefinition, Member } from '../../src/domain/types';
+
+afterEach(cleanup);
+
+const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1' };
+const cardDef: ImportDefinition = {
+  id: 'card_t', name: 'テストカード', accountType: 'card', builtin: false,
+  detect: { headerIncludes: ['利用日', '利用先', '利用金額'] },
+  columns: { date: '利用日', merchant: '利用先', amount: '利用金額' },
+  amountSign: 'expense-positive', kindRules: [],
+};
+const account: Account = {
+  id: 'a_card', name: 'カードA', type: 'card', ownerId: 'm_1', definitionId: 'card_t',
+  primaryHolderId: 'm_1', cutoverDate: '', mfAliases: [],
+};
+const CARD_CSV = '利用日,利用先,利用金額\n2026/12/01,ローソン,1280\n2026/12/02,スーパー,3000\n2026/12/02,スーパー,3000\n';
+const MF_CSV = '"計算対象","日付","内容","金額（円）","保有金融機関","大項目","中項目","メモ","振替","ID"\n'
+  + '"1","2026/12/03","ローソン","-1280","テスト楽天カード","食費","コンビニ","","0","id-001"\n'
+  + '"1","2026/12/25","給与","250000","テスト銀行","収入","給与","","0","id-004"\n';
+
+async function setup(opts: { accounts?: Account[]; slow?: boolean } = {}) {
+  const pStore = new MemoryTableStore();
+  const hStore = new MemoryTableStore();
+  await ensureSchema(pStore, PERSONAL_SHEETS);
+  await ensureSchema(hStore, HOUSEHOLD_SHEETS);
+  const personal = new PersonalRepo(pStore);
+  const household = new HouseholdRepo(hStore);
+  await personal.saveAccounts(opts.accounts ?? [account]);
+  await personal.saveDefinitions([cardDef]);
+  let release: () => void = () => {};
+  if (opts.slow) {
+    const orig = personal.addTransactions.bind(personal);
+    personal.addTransactions = async (t) => {
+      await new Promise<void>((r) => { release = r; });
+      return orig(t);
+    };
+  }
+  const init = { p: await personal.load(), h: await household.load() };
+  const onDone = vi.fn();
+  function Harness() {
+    const [d, setD] = useState<{ p: PersonalData; h: HouseholdData }>(init);
+    return (
+      <Import
+        me={me} personal={d.p} household={d.h} repos={{ personal, household }}
+        now={() => '2026-12-13T00:00:00.000Z'}
+        onDone={async () => { onDone(); setD({ p: await personal.load(), h: await household.load() }); }}
+      />
+    );
+  }
+  const view = render(<Harness />);
+  const pick = (name: string, text: string) => {
+    const input = view.container.querySelector('input[type=file]') as HTMLInputElement;
+    const file = new File([text], name, { type: 'text/csv' });
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    fireEvent.change(input);
+  };
+  return { personal, household, pick, onDone, release: () => release() };
+}
+
+describe('Import screen', () => {
+  it('preview shows counts then import writes personal and household', async () => {
+    const t = await setup();
+    t.pick('a.csv', CARD_CSV);
+    await screen.findByText('追加');
+    expect(screen.getByText('追加').nextSibling?.textContent).toBe('3件');
+    expect(screen.getByText('期間').nextSibling?.textContent).toContain('2026-12-01');
+    await t.personal.load().then((p) => expect(p.transactions).toHaveLength(0));
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await waitFor(() => expect(t.onDone).toHaveBeenCalled());
+    const p = await t.personal.load();
+    expect(p.transactions).toHaveLength(3);
+    expect(p.accounts[0].cutoverDate).toBe('2026-12-01');
+    expect(p.imports).toHaveLength(1);
+    expect((await t.household.load()).transactions).toHaveLength(3);
+  });
+
+  it('second import of same file adds nothing', async () => {
+    const t = await setup();
+    t.pick('a.csv', CARD_CSV);
+    await screen.findByText('追加');
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await waitFor(() => expect(t.onDone).toHaveBeenCalled());
+    t.pick('a.csv', CARD_CSV);
+    await waitFor(() => expect(screen.getByText('追加').nextSibling?.textContent).toBe('0件'));
+    expect(screen.getByText('重複').nextSibling?.textContent).toBe('3件');
+    expect((screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((await t.personal.load()).transactions).toHaveLength(3);
+  });
+
+  it('mf import asks institution mapping and household start month', async () => {
+    const t = await setup({ accounts: [] });
+    t.pick('mf.csv', MF_CSV);
+    await screen.findByText('テスト楽天カード');
+    expect(screen.getByText('テスト銀行')).toBeTruthy();
+    const month = screen.getByLabelText('家計に載せる開始月') as HTMLInputElement;
+    expect(month.value).toBe('2026-12');
+    fireEvent.input(month, { target: { value: '2027-01' } });
+    await waitFor(() => expect(screen.getByText('追加').nextSibling?.textContent).toBe('2件'));
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await waitFor(() => expect(t.onDone).toHaveBeenCalled());
+    const p = await t.personal.load();
+    expect(p.accounts.map((a) => a.mfAliases).sort()).toEqual([['テスト楽天カード'], ['テスト銀行']]);
+    expect(p.accounts.every((a) => a.definitionId === 'mf_me')).toBe(true);
+    expect(p.transactions).toHaveLength(2);
+    expect(p.transactions.every((x) => x.household === false)).toBe(true);
+    expect((await t.household.load()).transactions).toHaveLength(0);
+  });
+
+  it('import button disabled while running', async () => {
+    const t = await setup({ slow: true });
+    t.pick('a.csv', CARD_CSV);
+    await screen.findByText('追加');
+    const btn = screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement;
+    fireEvent.click(btn);
+    await waitFor(() => expect(btn.disabled).toBe(true));
+    fireEvent.click(btn);
+    t.release();
+    await waitFor(() => expect(t.onDone).toHaveBeenCalledTimes(1));
+    expect((await t.personal.load()).transactions).toHaveLength(3);
+  });
+
+  it('shows csv errors and stays usable', async () => {
+    const t = await setup();
+    t.pick('bad.csv', '利用日,利用先\n"2026/12/01,x');
+    await screen.findByRole('alert');
+    t.pick('a.csv', CARD_CSV);
+    await screen.findByText('追加');
+  });
+
+  const MF_ONE = MF_CSV.split('\n').slice(0, 2).join('\n') + '\n';
+  const CARD_LATE = '利用日,利用先,利用金額\n2026/12/03,ローソン,1280\n2026/12/05,スーパー,500\n';
+
+  it('card import after mf removes mf rows on or after first card date, personal and household', async () => {
+    const t = await setup();
+    t.pick('mf.csv', MF_ONE);
+    const sel = await screen.findByLabelText('テスト楽天カードの口座');
+    fireEvent.change(sel, { target: { value: 'a_card' } });
+    await waitFor(() => expect(screen.getByText('追加').nextSibling?.textContent).toBe('1件'));
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await waitFor(() => expect(t.onDone).toHaveBeenCalledTimes(1));
+    expect((await t.household.load()).transactions).toHaveLength(1);
+    t.pick('card.csv', CARD_LATE);
+    await waitFor(() => expect(screen.getByText('切替日で置き換える明細').nextSibling?.textContent).toBe('1件'));
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await waitFor(() => expect(t.onDone).toHaveBeenCalledTimes(2));
+    const p = await t.personal.load();
+    expect(p.transactions.map((x) => x.source)).toEqual(['card_t', 'card_t']);
+    expect((await t.household.load()).transactions).toHaveLength(2);
+  });
+
+  it('mf import after card drops mf rows on or after the cutover date', async () => {
+    const t = await setup();
+    t.pick('card.csv', CARD_LATE);
+    await screen.findByText('追加');
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await waitFor(() => expect(t.onDone).toHaveBeenCalledTimes(1));
+    t.pick('mf.csv', MF_ONE);
+    const sel = await screen.findByLabelText('テスト楽天カードの口座');
+    fireEvent.change(sel, { target: { value: 'a_card' } });
+    await waitFor(() => expect(screen.getByText('範囲外').nextSibling?.textContent).toBe('1件'));
+    expect(screen.getByText('追加').nextSibling?.textContent).toBe('0件');
+  });
+});

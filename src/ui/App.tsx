@@ -1,3 +1,6 @@
+import { useState } from 'preact/hooks';
+import { TabBar, type Tab } from './components/TabBar';
+import { Import } from './screens/Import';
 import { ReconnectBanner } from './ReconnectBanner';
 import { Onboarding } from './screens/Onboarding';
 import { useAppState, type AppServices } from './state';
@@ -5,6 +8,7 @@ import { useAppState, type AppServices } from './state';
 function Configured({ services }: { services: AppServices }) {
   const state = useAppState(services);
   const { phase } = state;
+  const [tab, setTab] = useState<Tab>('家計');
   return (
     <main>
       <h1>家計簿</h1>
@@ -20,8 +24,19 @@ function Configured({ services }: { services: AppServices }) {
       )}
       {phase === 'loading' && state.error === null && <p>読み込み中…</p>}
       {phase === 'onboarding' && <Onboarding state={state} />}
-      {phase === 'ready' && state.me && state.household && (
-        <p>{state.household.settings.householdName ?? ''} / {state.me.name}</p>
+      {phase === 'ready' && state.me && state.household && state.personal && state.repos && (
+        <>
+          <p>{state.household.settings.householdName ?? ''} / {state.me.name}</p>
+          {tab === '取り込み' ? (
+            <Import
+              me={state.me} personal={state.personal} household={state.household} repos={state.repos}
+              now={services.now} onDone={state.reload}
+            />
+          ) : (
+            <p>準備中</p>
+          )}
+          <TabBar tab={tab} onChange={setTab} />
+        </>
       )}
     </main>
   );
