@@ -5,3 +5,8 @@ export function newId(date: string, existing: Set<string>, prefix = ''): string 
     if (!existing.has(id)) return id;
   }
 }
+
+export function randomId(prefix: string): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return prefix + Array.from(bytes, (b) => (b % 36).toString(36)).join('');
+}

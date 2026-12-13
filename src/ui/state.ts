@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { Group, Member } from '../domain/types';
+import { randomId } from '../domain/ids';
 import { nowIso } from '../domain/time';
 import { createAuth, DRIVE_FILE_SCOPE, makeGisTokenClient, type Auth } from '../google/auth';
 import { createKakeiboSpreadsheet, findOwnFiles, myEmail, shareWith, type FileKind } from '../google/drive';
@@ -62,11 +63,6 @@ export function createAppServices(env: AppEnv): AppServices | null {
 export type Phase = 'signedOut' | 'loading' | 'onboarding' | 'ready';
 
 export const UNKNOWN_EMAIL_MESSAGE = '家計の代表に、設定画面であなたのメールアドレスを登録してもらってください';
-
-function randomId(prefix: string): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(8));
-  return prefix + Array.from(bytes, (b) => (b % 36).toString(36)).join('');
-}
 
 export interface AppState {
   phase: Phase;
@@ -180,7 +176,7 @@ export function useAppState(s: AppServices): AppState {
     // Personal settings first: a file without them is skipped on the next start.
     await repos.personal.saveSettings({ householdId: hid, memberId: member.id });
     // Household settings before members: a member row never exists without the settings.
-    await repos.household.saveSettings({ householdName, defaultGroupId: group.id });
+    await repos.household.saveSettings({ householdName, defaultGroupId: group.id, ownerMemberId: member.id });
     await repos.household.saveGroups([group]);
     await repos.household.saveMembers([member]);
     await finish(hid, pid);

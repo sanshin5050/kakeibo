@@ -9,6 +9,7 @@ import { applyDefinition } from '../../import/definition';
 import { detectDefinition } from '../../import/detect';
 import { planMfImport } from '../../import/mfPlan';
 import { planImport, type ImportPlan } from '../../import/plan';
+import { randomId } from '../../domain/ids';
 import { MfMapping, NEW_ACCOUNT, TypeSelect } from '../components/MfMapping';
 import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '../../store/repo';
 import { pushToHousehold } from '../../store/sync';
@@ -21,11 +22,6 @@ export interface ImportProps {
   repos: { personal: PersonalRepo; household: HouseholdRepo };
   now: () => string;
   onDone: () => Promise<void>;
-}
-
-export function newAccountId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(8));
-  return 'a_' + Array.from(bytes, (b) => (b % 36).toString(36)).join('');
 }
 
 function AddAccountForm({ def, me, members, onAdd }: {
@@ -47,7 +43,7 @@ function AddAccountForm({ def, me, members, onAdd }: {
         </label>
       )}
       <button type="button" disabled={name.trim() === ''} onClick={() => onAdd({
-        id: newAccountId(), name: name.trim(), type, ownerId: me.id, definitionId: def.id,
+        id: randomId('a_'), name: name.trim(), type, ownerId: me.id, definitionId: def.id,
         primaryHolderId: type === 'card' ? holder : me.id, cutoverDate: '', mfAliases: [],
       })}>口座を追加</button>
     </div>
@@ -149,7 +145,7 @@ export function Import(props: ImportProps) {
     const existing = myAccounts.find((a) => a.id === choiceFor(inst));
     if (existing) return existing;
     const d = draftFor(inst);
-    newIds.current[inst] ??= newAccountId();
+    newIds.current[inst] ??= randomId('a_');
     return {
       id: newIds.current[inst], name: d.name, type: d.type, ownerId: me.id, definitionId: MF_DEFINITION.id,
       primaryHolderId: me.id, cutoverDate: '', mfAliases: [],

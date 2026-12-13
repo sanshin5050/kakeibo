@@ -75,7 +75,7 @@ describe('onboarding', () => {
     expect(hh.members[0].id).toMatch(/^m_[0-9a-z]{8}$/);
     expect(hh.groups).toEqual([{ id: hh.members[0].groupId, name: 'はな' }]);
     expect(hh.groups[0].id).toMatch(/^g_[0-9a-z]{8}$/);
-    expect(hh.settings).toMatchObject({ householdName: '田中家', defaultGroupId: hh.groups[0].id });
+    expect(hh.settings).toMatchObject({ householdName: '田中家', defaultGroupId: hh.groups[0].id, ownerMemberId: hh.members[0].id });
     const p = await new PersonalRepo(f.stores.get('F2')!).load();
     expect(p.settings).toMatchObject({ householdId: 'F1', memberId: hh.members[0].id });
     expect(screen.getByText(/田中家 \/ はな/)).toBeTruthy();

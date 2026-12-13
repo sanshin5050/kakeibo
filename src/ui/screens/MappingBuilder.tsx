@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
 import type { AccountType, ImportDefinition } from '../../domain/types';
 import { applyDefinition } from '../../import/definition';
+import { randomId } from '../../domain/ids';
 import { TypeSelect } from '../components/MfMapping';
 
 export interface MappingBuilderProps {
@@ -15,11 +16,6 @@ type Role = (typeof ROLES)[number];
 const NONE = '使わない';
 const SAMPLE_ROWS = 10;
 const PREVIEW_ROWS = 5;
-
-function newDefinitionId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(8));
-  return 'custom_' + Array.from(bytes, (b) => (b % 36).toString(36)).join('');
-}
 
 export function MappingBuilder({ rows, existing, onSaved, onCancel }: MappingBuilderProps) {
   const [headerAt, setHeaderAt] = useState(() => {
@@ -138,7 +134,7 @@ export function MappingBuilder({ rows, existing, onSaved, onCancel }: MappingBui
         </div>
       )}
       <button type="button" disabled={!canSave}
-        onClick={() => onSaved({ ...draft, id: newDefinitionId() })}>保存</button>
+        onClick={() => onSaved({ ...draft, id: randomId('custom_') })}>保存</button>
       <button type="button" onClick={onCancel}>やめる</button>
     </div>
   );

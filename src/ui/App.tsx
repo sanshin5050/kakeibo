@@ -4,6 +4,7 @@ import { Household } from './screens/Household';
 import { ManualEntry } from './screens/ManualEntry';
 import { Personal } from './screens/Personal';
 import { Import } from './screens/Import';
+import { Settings } from './screens/Settings';
 import { ReconnectBanner } from './ReconnectBanner';
 import { Onboarding } from './screens/Onboarding';
 import { useAppState, type AppServices } from './state';
@@ -51,7 +52,11 @@ function Configured({ services }: { services: AppServices }) {
               now={services.now} onDone={state.reload}
             />
           ) : (
-            <p>準備中</p>
+            <Settings
+              me={state.me} personal={state.personal} household={state.household} repos={state.repos}
+              share={(email) => services.shareWith(state.personal!.settings.householdId, email)}
+              now={services.now} onDone={state.reload}
+            />
           )}
           <TabBar tab={tab} onChange={setTab} />
         </>

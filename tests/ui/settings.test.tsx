@@ -1,0 +1,212 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { useState } from 'preact/hooks';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Settings } from '../../src/ui/screens/Settings';
+import { MemoryTableStore } from '../../src/store/memoryStore';
+import { ensureSchema } from '../../src/store/ensureSchema';
+import { HOUSEHOLD_SHEETS, PERSONAL_SHEETS } from '../../src/store/schema';
+import { HouseholdRepo, PersonalRepo, type HouseholdData, type PersonalData } from '../../src/store/repo';
+import type { Account, Budget, ImportDefinition, Member, Rule } from '../../src/domain/types';
+
+afterEach(cleanup);
+
+const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1' };
+const other: Member = { id: 'm_2', name: '花子', email: 'b@example.com', groupId: 'g_2' };
+const acct: Account = {
+  id: 'a_1', name: '楽天カード', type: 'card', ownerId: 'm_1', definitionId: 'custom_x',
+  primaryHolderId: 'm_1', cutoverDate: '', mfAliases: [],
+};
+const customDef: ImportDefinition = {
+  id: 'custom_x', name: '独自', accountType: 'card', builtin: false, detect: { headerIncludes: ['a'] },
+  columns: { date: 'd', merchant: 'm', amount: 'a' }, amountSign: 'expense-positive', kindRules: [],
+};
+const rule = (priority: number, keyword: string): Rule => ({
+  priority, match: 'contains', keyword, accountId: '', major: '食費', minor: '', kind: '', excludeFromHousehold: false,
+});
+
+async function setup(opts: {
+  meAs?: Member; budgets?: Budget[]; rules?: Rule[]; members?: Member[]; share?: (e: string) => Promise<void>; accounts?: Account[];
+} = {}) {
+  const pStore = new MemoryTableStore();
+  const hStore = new MemoryTableStore();
+  await ensureSchema(pStore, PERSONAL_SHEETS);
+  await ensureSchema(hStore, HOUSEHOLD_SHEETS);
+  const personal = new PersonalRepo(pStore);
+  const household = new HouseholdRepo(hStore);
+  await household.saveMembers(opts.members ?? [me, other]);
+  await household.saveGroups([{ id: 'g_1', name: '夫' }, { id: 'g_2', name: '妻' }]);
+  await household.saveCategories([
+    { major: '食費', minors: ['外食'], groupId: 'g_1' },
+    { major: '未分類', minors: [], groupId: '' },
+  ]);
+  await household.saveBudgets(opts.budgets ?? []);
+  await household.saveRules(opts.rules ?? []);
+  await household.saveSettings({ defaultGroupId: 'g_1', ownerMemberId: 'm_1' });
+  await personal.saveAccounts(opts.accounts ?? [acct]);
+  await personal.saveDefinitions([customDef]);
+  const init = { p: await personal.load(), h: await household.load() };
+  const share = vi.fn(opts.share ?? (async () => {}));
+  const m = opts.meAs ?? me;
+  function Harness() {
+    const [d, setD] = useState<{ p: PersonalData; h: HouseholdData }>(init);
+    return (
+      <Settings
+        me={m} personal={d.p} household={d.h} repos={{ personal, household }} share={share}
+        now={() => '2026-12-13T00:00:00.000Z'}
+        onDone={async () => { setD({ p: await personal.load(), h: await household.load() }); }}
+      />
+    );
+  }
+  render(<Harness />);
+  return { personal, household, share };
+}
+
+const sec = (name: string) => screen.getByRole('heading', { name }).closest('section') as HTMLElement;
+const input = (el: HTMLElement | Document, label: string, value: string) =>
+  fireEvent.input(within(el as HTMLElement).getByLabelText(label), { target: { value } });
+
+async function addMember(email: string, name = '次郎') {
+  const s = sec('メンバー');
+  input(s, '表示名', name);
+  input(s, 'メールアドレス', email);
+  fireEvent.click(within(s).getByRole('button', { name: '追加' }));
+}
+
+describe('Settings', () => {
+  it('adding member shares household file', async () => {
+    const { household, share } = await setup();
+    await addMember('new@example.com');
+    await waitFor(async () => expect((await household.load()).members).toHaveLength(3));
+    expect(share).toHaveBeenCalledWith('new@example.com');
+    const added = (await household.load()).members[2];
+    expect(added).toMatchObject({ name: '次郎', email: 'new@example.com', groupId: 'g_1' });
+    expect(added.id).toMatch(/^m_[0-9a-z]{8}$/);
+  });
+
+  it('share failure adds no member', async () => {
+    const { household } = await setup({ share: async () => { throw new Error('共有に失敗'); } });
+    await addMember('new@example.com');
+    await screen.findByText('共有に失敗');
+    expect((await household.load()).members).toHaveLength(2);
+  });
+
+  it('rejects a duplicate email', async () => {
+    const { household, share } = await setup();
+    await addMember('B@Example.com');
+    await screen.findByRole('alert');
+    expect(share).not.toHaveBeenCalled();
+    expect((await household.load()).members).toHaveLength(2);
+  });
+
+  it('remove is disabled for me and for the last member', async () => {
+    await setup();
+    const s = sec('メンバー');
+    const rows = within(s).getAllByRole('listitem');
+    expect((within(rows[0]).getByRole('button', { name: '外す' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(rows[1]).getByRole('button', { name: '外す' }) as HTMLButtonElement).disabled).toBe(false);
+    cleanup();
+    await setup({ members: [me] });
+    const only = within(sec('メンバー')).getAllByRole('listitem');
+    expect((within(only[0]).getByRole('button', { name: '外す' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('removes a member after confirmation and shows the drive note', async () => {
+    const { household } = await setup();
+    const s = sec('メンバー');
+    fireEvent.click(within(within(s).getAllByRole('listitem')[1]).getByRole('button', { name: '外す' }));
+    fireEvent.click(within(s).getByRole('button', { name: '本当に外す' }));
+    await waitFor(async () => expect((await household.load()).members.map((m) => m.id)).toEqual(['m_1']));
+    await screen.findByText('Googleドライブの共有は自動では解除されません。必要ならドライブで共有を解除してください');
+  });
+
+  it('non-rep sees no add form', async () => {
+    await setup({ meAs: other });
+    const s = sec('メンバー');
+    expect(within(s).queryByLabelText('メールアドレス')).toBeNull();
+    expect(within(s).getByText('メンバーの変更は家計の代表だけができます')).toBeTruthy();
+  });
+
+  it('copy last month budget', async () => {
+    const { household } = await setup({
+      budgets: [{ month: '2026-11', groupId: 'g_1', amount: 30000, major: '' }],
+    });
+    fireEvent.click(within(sec('予算')).getByRole('button', { name: '先月と同じ' }));
+    await waitFor(async () => expect((await household.load()).budgets).toContainEqual(
+      { month: '2026-12', groupId: 'g_1', amount: 30000, major: '' }));
+  });
+
+  it('copy last month shows a note when there is nothing to copy', async () => {
+    await setup();
+    fireEvent.click(within(sec('予算')).getByRole('button', { name: '先月と同じ' }));
+    await screen.findByText('先月の予算がありません');
+  });
+
+  it('saving a budget keeps other months and per-major rows', async () => {
+    const other11: Budget = { month: '2026-11', groupId: 'g_1', amount: 1, major: '' };
+    const perMajor: Budget = { month: '2026-12', groupId: 'g_1', amount: 5, major: '食費' };
+    const { household } = await setup({ budgets: [other11, perMajor, { month: '2026-12', groupId: 'g_1', amount: 9, major: '' }] });
+    const s = sec('予算');
+    input(s, '夫の予算', '40000');
+    fireEvent.click(within(s).getByRole('button', { name: '保存' }));
+    await waitFor(async () => expect((await household.load()).budgets).toContainEqual(
+      { month: '2026-12', groupId: 'g_1', amount: 40000, major: '' }));
+    const b = (await household.load()).budgets;
+    expect(b).toContainEqual(other11);
+    expect(b).toContainEqual(perMajor);
+    expect(b).toHaveLength(3);
+  });
+
+  it('rule priority reorder persists', async () => {
+    const { household } = await setup({ rules: [rule(10, 'セブン'), rule(20, 'ローソン')] });
+    const s = sec('分類ルール');
+    fireEvent.click(within(within(s).getAllByRole('listitem')[1]).getByRole('button', { name: '上へ' }));
+    await waitFor(async () => {
+      const r = await household.load();
+      expect(r.rules.find((x) => x.keyword === 'ローソン')?.priority).toBe(10);
+    });
+    expect((await household.load()).rules.find((x) => x.keyword === 'セブン')?.priority).toBe(20);
+  });
+
+  it('renumbers first when priorities are equal', async () => {
+    const { household } = await setup({ rules: [rule(10, 'セブン'), rule(10, 'ローソン')] });
+    fireEvent.click(within(within(sec('分類ルール')).getAllByRole('listitem')[1]).getByRole('button', { name: '上へ' }));
+    await waitFor(async () => {
+      const r = (await household.load()).rules;
+      expect(r.map((x) => [x.keyword, x.priority]).sort()).toEqual([['セブン', 20], ['ローソン', 10]].sort());
+    });
+  });
+
+  it('adds a rule at the bottom', async () => {
+    const { household } = await setup({ rules: [rule(10, 'セブン')] });
+    const s = sec('分類ルール');
+    input(s, 'キーワード', 'スタバ');
+    fireEvent.click(within(s).getByRole('button', { name: '追加' }));
+    await waitFor(async () => expect((await household.load()).rules).toHaveLength(2));
+    expect((await household.load()).rules.find((r) => r.keyword === 'スタバ')?.priority).toBe(20);
+  });
+
+  it('blocks deleting a definition that is in use', async () => {
+    const { personal } = await setup();
+    const s = sec('独自の取込定義');
+    fireEvent.click(within(s).getByRole('button', { name: '削除' }));
+    await screen.findByText('この取込定義を使っている口座があります');
+    expect((await personal.load()).definitions).toHaveLength(1);
+  });
+
+  it('deletes an unused definition', async () => {
+    const { personal } = await setup({ accounts: [{ ...acct, definitionId: '' }] });
+    fireEvent.click(within(sec('独自の取込定義')).getByRole('button', { name: '削除' }));
+    await waitFor(async () => expect((await personal.load()).definitions).toHaveLength(0));
+  });
+
+  it('saves a new account', async () => {
+    const { personal } = await setup();
+    const s = sec('口座');
+    input(s, '名前', '三菱UFJ');
+    fireEvent.click(within(s).getByRole('button', { name: '追加' }));
+    await waitFor(async () => expect((await personal.load()).accounts).toHaveLength(2));
+    const a = (await personal.load()).accounts[1];
+    expect(a).toMatchObject({ name: '三菱UFJ', ownerId: 'm_1', primaryHolderId: 'm_1', definitionId: '', mfAliases: [] });
+    expect(a.id).toMatch(/^a_[0-9a-z]{8}$/);
+  });
+});

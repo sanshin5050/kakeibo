@@ -7,7 +7,7 @@ import { normalizeMerchant } from '../../domain/normalize';
 import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '../../store/repo';
 import { toHousehold } from '../../store/sync';
 import { CategoryPicker } from '../components/CategoryPicker';
-import { newAccountId } from './Import';
+import { randomId } from '../../domain/ids';
 
 export interface ManualEntryProps {
   me: Member;
@@ -54,7 +54,7 @@ export function ManualEntry({ me, personal, household, repos, now, onDone }: Man
         acctId = accountValue;
         if (acctId === CASH_AUTO) {
           const created: Account = {
-            id: newAccountId(), name: '現金', type: 'cash', ownerId: me.id, definitionId: '',
+            id: randomId('a_'), name: '現金', type: 'cash', ownerId: me.id, definitionId: '',
             primaryHolderId: me.id, cutoverDate: '', mfAliases: [],
           };
           await repos.personal.saveAccounts([...personal.accounts, created]);
