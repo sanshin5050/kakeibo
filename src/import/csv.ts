@@ -1,4 +1,5 @@
-/** RFC 4180 CSV parser. Accepts CRLF/LF; a trailing newline does not create an empty row. */
+/** RFC 4180 CSV parser. Accepts CRLF/LF; a trailing newline does not create an empty row.
+ * A blank mid-file line yields `['']`. Throws if input ends inside an open quote. */
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -38,6 +39,7 @@ export function parseCsv(text: string): string[][] {
       pending = true;
     }
   }
+  if (inQuotes) throw new Error('CSVの引用符が閉じていません');
   if (pending) {
     row.push(field);
     rows.push(row);
