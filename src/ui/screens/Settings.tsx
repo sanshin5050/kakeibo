@@ -324,7 +324,11 @@ function BudgetSection({ month0, groups, categories, defaultGroupId, budgets, re
   const majorKey = (m: string) => `m:${m}`;
   // Budgets that still apply to a 大項目 which is no longer in the category list: listed so they can be set to 0.
   const known = new Set(categories.map((c) => c.major));
-  const orphans = [...effectiveBudgets(budgets, month).majors.keys()].filter((m) => !known.has(m));
+  // Also keep unknown majors that have their own row this month (even a 0 row), so saving the month keeps the stop.
+  const orphans = [...new Set([
+    ...effectiveBudgets(budgets, month).majors.keys(),
+    ...budgets.filter((b) => b.month === month && b.major !== '').map((b) => b.major),
+  ])].filter((m) => !known.has(m));
   // What this month's own rows say ('' = no row). Duplicate rows of the same key are summed, like the 家計 screen does.
   const own = (match: (b: Budget) => boolean) => {
     const rs = budgets.filter((b) => b.month === month && match(b));

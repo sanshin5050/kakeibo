@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { effectiveBudgets } from '../../src/domain/budget';
 import { Settings } from '../../src/ui/screens/Settings';
 import { MemoryTableStore } from '../../src/store/memoryStore';
 import { ensureSchema } from '../../src/store/ensureSchema';
@@ -176,7 +177,24 @@ describe('Settings', () => {
     fireEvent.click(within(s).getByRole('button', { name: '保存' }));
     await waitFor(async () => expect((await household.load()).budgets).toContainEqual(
       { month: '2026-12', groupId: 'g_1', amount: 0, major: '趣味' }));
-    await waitFor(() => expect(within(sec('予算')).queryByText('削除された費目')).toBeNull());
+    // The 0 row stays listed so a later save of the month keeps the stop.
+    expect(within(sec('予算')).getByText('削除された費目')).toBeTruthy();
+  });
+
+  it('keeps the 0 row of a removed category when the month is saved again', async () => {
+    const { household } = await setup({ budgets: [{ month: '2026-11', groupId: 'g_1', amount: 7000, major: '趣味' }] });
+    const s = sec('予算');
+    input(s, '趣味の予算', '0');
+    fireEvent.click(within(s).getByRole('button', { name: '保存' }));
+    await waitFor(async () => expect((await household.load()).budgets).toContainEqual(
+      { month: '2026-12', groupId: 'g_1', amount: 0, major: '趣味' }));
+    input(sec('予算'), '食費の予算', '5000');
+    fireEvent.click(within(sec('予算')).getByRole('button', { name: '保存' }));
+    await waitFor(async () => expect((await household.load()).budgets).toContainEqual(
+      { month: '2026-12', groupId: 'g_1', amount: 5000, major: '食費' }));
+    const b = (await household.load()).budgets;
+    expect(b).toContainEqual({ month: '2026-12', groupId: 'g_1', amount: 0, major: '趣味' });
+    expect(effectiveBudgets(b, '2026-12').majors.has('趣味')).toBe(false);
   });
 
   it('shows the category total against the group budget and warns when over', async () => {
