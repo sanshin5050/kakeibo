@@ -50,7 +50,7 @@ function fakeServices(email = 'me@example.com') {
 
 const signIn = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
-  await screen.findByRole('button', { name: '家計を作る' }).catch(() => undefined);
+  await screen.findByRole('button', { name: '家計を作る' });
 };
 
 afterEach(cleanup);
@@ -152,5 +152,76 @@ describe('onboarding', () => {
   it('shows a configuration message without services', () => {
     render(<App services={null} />);
     expect(screen.getByText(/VITE_GOOGLE_CLIENT_ID/)).toBeTruthy();
+  });
+
+  it('recovers: an incomplete personal file is skipped and onboarding is offered again', async () => {
+    const f = fakeServices();
+    const pid = await f.services.createSpreadsheet('personal', 'P');
+    await ensureSchema(f.stores.get(pid)!, PERSONAL_SHEETS);
+    render(<App services={f.services} />);
+    await signIn();
+    expect(screen.getByRole('button', { name: '家計に参加する' })).toBeTruthy();
+  });
+
+  it('a failed create leaves no stuck state on restart', async () => {
+    const f = fakeServices();
+    const open = f.services.openStore;
+    f.services.openStore = (id) => {
+      const st = open(id);
+      if (id === 'F2') st.append = async () => { throw new Error('write failed'); };
+      return st;
+    };
+    render(<App services={f.services} />);
+    await signIn();
+    fireEvent.click(screen.getByRole('button', { name: '家計を作る' }));
+    fireEvent.input(screen.getByLabelText('世帯名'), { target: { value: '田中家' } });
+    fireEvent.input(screen.getByLabelText('あなたの表示名'), { target: { value: 'はな' } });
+    fireEvent.click(screen.getByRole('button', { name: '作成する' }));
+    await screen.findByText(/write failed/);
+    cleanup();
+    f.services.openStore = open;
+    delete (f.stores.get('F2') as Partial<MemoryTableStore>).append; // heal the injected fault
+    render(<App services={f.services} />); // auth is still active: startup runs again
+    await screen.findByRole('button', { name: '家計を作る' });
+  });
+
+  it('picks the complete personal file even when an incomplete one is listed first', async () => {
+    const f = fakeServices();
+    const hid = await f.services.createSpreadsheet('household', 'H');
+    const bad = await f.services.createSpreadsheet('personal', 'bad');
+    const good = await f.services.createSpreadsheet('personal', 'good');
+    await ensureSchema(f.stores.get(hid)!, HOUSEHOLD_SHEETS);
+    await ensureSchema(f.stores.get(bad)!, PERSONAL_SHEETS);
+    await ensureSchema(f.stores.get(good)!, PERSONAL_SHEETS);
+    const hr = new HouseholdRepo(f.stores.get(hid)!);
+    await hr.saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1' }]);
+    await hr.saveSettings({ householdName: '田中家' });
+    await new PersonalRepo(f.stores.get(good)!).saveSettings({ householdId: hid, memberId: 'm_1' });
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/田中家/);
+  });
+
+  it('errors before writing when the member is missing from the household', async () => {
+    const f = fakeServices();
+    const hid = await f.services.createSpreadsheet('household', 'H');
+    const pid = await f.services.createSpreadsheet('personal', 'P');
+    await ensureSchema(f.stores.get(hid)!, HOUSEHOLD_SHEETS);
+    await ensureSchema(f.stores.get(pid)!, PERSONAL_SHEETS);
+    await new PersonalRepo(f.stores.get(pid)!).saveSettings({ householdId: hid, memberId: 'm_x' });
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/メンバー情報が見つかりません/);
+  });
+
+  it('a cancelled picker changes nothing', async () => {
+    const f = fakeServices();
+    f.setPicked(null);
+    render(<App services={f.services} />);
+    await signIn();
+    fireEvent.click(screen.getByRole('button', { name: '家計に参加する' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: '家計に参加する' }) as HTMLButtonElement).disabled).toBe(false));
+    expect(f.files).toHaveLength(0);
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

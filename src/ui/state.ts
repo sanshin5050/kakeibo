@@ -100,6 +100,8 @@ async function loadExisting(s: AppServices, householdId: string, personalId: str
   const repos = await openBoth(s, householdId, personalId);
   let [personal, household] = [await repos.personal.load(), await repos.household.load()];
   const memberId = personal.settings.memberId;
+  const me = household.members.find((m) => m.id === memberId);
+  if (!me) throw new Error('家計ファイルにあなたのメンバー情報が見つかりません');
   const result = syncOnOpen(memberId, personal.transactions, household.transactions);
   await repos.personal.updateTransactions(result.personalUpdates);
   await repos.personal.addTransactions(result.personalAdds);
@@ -107,8 +109,6 @@ async function loadExisting(s: AppServices, householdId: string, personalId: str
   if (result.personalUpdates.length + result.personalAdds.length + result.householdAdds.length > 0) {
     [personal, household] = [await repos.personal.load(), await repos.household.load()];
   }
-  const me = household.members.find((m) => m.id === memberId);
-  if (!me) throw new Error('家計ファイルにあなたのメンバー情報が見つかりません');
   return { me, personal, household, repos };
 }
 
@@ -136,13 +136,17 @@ export function useAppState(s: AppServices): AppState {
     setPhase('loading');
     // findOwnFiles lists in Drive's order; the first personal file is used.
     const files = await s.findOwnFiles();
-    const own = files.find((f) => f.kind === 'personal');
-    if (!own) { setPhase('onboarding'); return; }
-    const personalStore = s.openStore(own.id);
-    await ensureSchema(personalStore, PERSONAL_SHEETS);
-    const settings = (await new PersonalRepo(personalStore).load()).settings;
-    if (!settings.householdId) throw new Error('個人ファイルに家計ファイルの情報がありません');
-    await finish(settings.householdId, own.id);
+    // Skip incomplete personal files (left behind by an interrupted onboarding).
+    for (const f of files.filter((x) => x.kind === 'personal')) {
+      const store = s.openStore(f.id);
+      await ensureSchema(store, PERSONAL_SHEETS);
+      const settings = (await new PersonalRepo(store).load()).settings;
+      if (settings.householdId && settings.memberId) {
+        await finish(settings.householdId, f.id);
+        return;
+      }
+    }
+    setPhase('onboarding');
   }), [s, guard, finish]);
 
   useEffect(() => {
@@ -168,10 +172,11 @@ export function useAppState(s: AppServices): AppState {
     const repos = await openBoth(s, hid, pid);
     const group: Group = { id: randomId('g_'), name: displayName };
     const member: Member = { id: randomId('m_'), name: displayName, email, groupId: group.id };
+    // Personal settings first: a file without them is skipped on the next start.
+    await repos.personal.saveSettings({ householdId: hid, memberId: member.id });
     await repos.household.saveGroups([group]);
     await repos.household.saveMembers([member]);
     await repos.household.saveSettings({ householdName, defaultGroupId: group.id });
-    await repos.personal.saveSettings({ householdId: hid, memberId: member.id });
     await finish(hid, pid);
   }), [s, guard, finish]);
 
