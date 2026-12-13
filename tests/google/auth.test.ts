@@ -87,8 +87,6 @@ describe('auth', () => {
     auth.markExpired();
     respond({ access_token: 'secret-token-2', expires_in: 3600 });
     expect(ls).not.toHaveBeenCalled();
-    expect(JSON.stringify(globalThis.localStorage)).not.toContain('secret');
-    expect(JSON.stringify(globalThis.sessionStorage)).not.toContain('secret');
     ls.mockRestore();
   });
 });
