@@ -21,6 +21,13 @@ export default tseslint.config(
         'error',
         { property: 'innerHTML', message: 'innerHTML is forbidden.' },
         { property: 'outerHTML', message: 'outerHTML is forbidden.' },
+        { object: 'window', property: 'localStorage', message: 'Do not persist tokens or data in browser storage.' },
+        { object: 'window', property: 'sessionStorage', message: 'Do not persist tokens or data in browser storage.' },
+        { object: 'window', property: 'indexedDB', message: 'Do not persist tokens or data in browser storage.' },
+        { object: 'globalThis', property: 'localStorage', message: 'Do not persist tokens or data in browser storage.' },
+        { object: 'globalThis', property: 'sessionStorage', message: 'Do not persist tokens or data in browser storage.' },
+        { object: 'globalThis', property: 'indexedDB', message: 'Do not persist tokens or data in browser storage.' },
+        { object: 'document', property: 'cookie', message: 'Do not persist tokens or data in cookies.' },
       ],
       'no-restricted-globals': [
         'error',
