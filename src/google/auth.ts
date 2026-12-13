@@ -97,15 +97,19 @@ export function makeGisTokenClient(
   cb: (resp: TokenResp) => void,
 ): TokenClientLike {
   let inner: GisTokenClient | null = null;
+  const init = () => {
+    inner ??= google.accounts.oauth2.initTokenClient({ client_id: clientId, scope, callback: cb });
+    return inner;
+  };
+  // Preload at construction: requestAccessToken must run synchronously inside the
+  // user's click, otherwise popup blockers (notably iOS Safari) block the popup.
+  loadGsi().then(init, () => { /* retried on the next requestAccessToken */ });
   return {
     requestAccessToken(o) {
       if (inner) { inner.requestAccessToken(o); return; }
       // loadGsi() resets on failure, so each request retries the load.
       loadGsi().then(
-        () => {
-          inner ??= google.accounts.oauth2.initTokenClient({ client_id: clientId, scope, callback: cb });
-          inner.requestAccessToken(o);
-        },
+        () => init().requestAccessToken(o),
         () => cb({ error: 'script_load_failed' }),
       );
     },
