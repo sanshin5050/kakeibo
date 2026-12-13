@@ -57,6 +57,25 @@ describe('MappingBuilder', () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
+  it('blocks save when a mapped column shares its header text with another column', () => {
+    const csv = '日付,店名,金額,金額\n2026/12/01,ローソン,1280,0\n2026/12/02,スーパー,3000,0\n';
+    render(<MappingBuilder rows={parseCsv(csv)} existing={[]} onSaved={() => {}} onCancel={() => {}} />);
+    setRole(1, '利用日');
+    setRole(2, '利用先');
+    setRole(3, '出金');
+    setRole(4, '入金');
+    fireEvent.input(screen.getByLabelText('名前'), { target: { value: 'x' } });
+    expect(screen.getByRole('alert').textContent).toContain('同じ見出しの列が複数あります');
+    expect((screen.getByRole('button', { name: '保存' }) as HTMLButtonElement).disabled).toBe(true);
+    setRole(4, '使わない');
+    setRole(3, '使わない');
+    setRole(3, '金額');
+    expect(screen.getByRole('alert').textContent).toContain('同じ見出しの列が複数あります');
+    setRole(3, '使わない');
+    setRole(4, '金額');
+    expect(screen.getByRole('alert').textContent).toContain('同じ見出しの列が複数あります');
+  });
+
   it('refuses a role used twice', () => {
     render(<MappingBuilder rows={parseCsv(BAD)} existing={[]} onSaved={() => {}} onCancel={() => {}} />);
     setRole(1, '利用日');

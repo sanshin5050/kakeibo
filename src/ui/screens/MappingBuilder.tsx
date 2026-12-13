@@ -45,6 +45,7 @@ export function MappingBuilder({ rows, existing, onSaved, onCancel }: MappingBui
   const colOf = (role: Role) => chosen.find(([, r]) => r === role)?.[0];
   const dup = ROLES.find((r) => chosen.filter(([, x]) => x === r).length > 1);
   const emptyHeader = chosen.some(([c]) => (header[c] ?? '') === '');
+  const dupHeader = chosen.some(([c]) => header.filter((h) => h === header[c]).length > 1);
   const hasAmount = colOf('金額') !== undefined || colOf('出金') !== undefined || colOf('入金') !== undefined;
   const requiredOk = colOf('利用日') !== undefined && colOf('利用先') !== undefined && hasAmount;
 
@@ -66,7 +67,7 @@ export function MappingBuilder({ rows, existing, onSaved, onCancel }: MappingBui
     };
   }, [roles, headerAt, rows, sign, name, accountType]);
 
-  const valid = requiredOk && dup === undefined && !emptyHeader;
+  const valid = requiredOk && dup === undefined && !emptyHeader && !dupHeader;
   const dataRows = rows.slice(headerAt + 1).filter((r) => r.some((c) => c.trim() !== ''));
   const parsed = useMemo(
     () => (valid ? applyDefinition(rows.slice(headerAt), draft).rows : []),
@@ -110,6 +111,7 @@ export function MappingBuilder({ rows, existing, onSaved, onCancel }: MappingBui
       </table>
       {dup !== undefined && <p role="alert">{`「${dup}」は1つの列にだけ選べます。`}</p>}
       {emptyHeader && <p role="alert">見出しが空の列は使えません。</p>}
+      {dupHeader && !emptyHeader && <p role="alert">同じ見出しの列が複数あります。別の行を見出しにするか、その列を「使わない」にしてください</p>}
       {colOf('金額') !== undefined && (
         <fieldset>
           <label><input type="radio" name="sign" checked={sign === 'expense-positive'}
