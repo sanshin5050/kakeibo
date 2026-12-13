@@ -109,6 +109,8 @@ async function completeLoad(repos: Repos, personal: PersonalData, household: Hou
   await repos.personal.updateTransactions(result.personalUpdates);
   await repos.personal.addTransactions(result.personalAdds);
   await repos.household.addTransactions(result.householdAdds);
+  await repos.household.deleteTransactions(result.householdDeletes);
+  const deleted = new Set(result.householdDeletes);
   const updated = new Map(result.personalUpdates.map((t) => [t.id, t]));
   return {
     me, repos,
@@ -116,7 +118,13 @@ async function completeLoad(repos: Repos, personal: PersonalData, household: Hou
       ...personal,
       transactions: [...personal.transactions.map((t) => updated.get(t.id) ?? t), ...result.personalAdds],
     },
-    household: { ...household, transactions: [...household.transactions, ...result.householdAdds] },
+    household: {
+      ...household,
+      transactions: [
+        ...household.transactions.filter((h) => !deleted.has(h.id)),
+        ...result.householdAdds,
+      ],
+    },
   };
 }
 

@@ -81,16 +81,13 @@ describe('Personal screen', () => {
     expect((await household.load()).transactions[0]).toMatchObject({ id: 't1', ownerId: 'm_1', excluded: false });
   });
 
-  it('kind change to income excludes the household row', async () => {
+  it('kind change to income deletes the household row', async () => {
     const p = ptx('t1');
     const { personal, household } = await setup({ ptxs: [p], htxs: [toHousehold(p, 'm_1', 'm_1')] });
     fireEvent.change(screen.getByLabelText('種別'), { target: { value: 'income' } });
     await waitFor(async () => expect((await personal.load()).transactions[0].kind).toBe('income'));
-    const pp = (await personal.load()).transactions[0];
-    expect(pp.household).toBe(false);
-    const h = (await household.load()).transactions[0];
-    expect(h.excluded).toBe(true);
-    expect(h.updatedAt).toBe(pp.updatedAt);
+    expect((await personal.load()).transactions[0].household).toBe(false);
+    await waitFor(async () => expect((await household.load()).transactions).toEqual([]));
   });
 
   it('category change updates both rows as manual', async () => {

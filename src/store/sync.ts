@@ -4,6 +4,8 @@ export interface SyncResult {
   personalUpdates: Transaction[];
   personalAdds: Transaction[];
   householdAdds: HouseholdTransaction[];
+  /** Own household rows whose personal counterpart is no longer an expense (owner-only deletion). */
+  householdDeletes: string[];
 }
 
 export function toHousehold(t: Transaction, ownerId: string, registeredBy: string): HouseholdTransaction {
@@ -40,12 +42,17 @@ export function syncOnOpen(
   const byId = new Map(personal.map((t) => [t.id, t]));
   const personalUpdates: Transaction[] = [];
   const personalAdds: Transaction[] = [];
+  const householdDeletes: string[] = [];
 
   for (const h of household) {
     if (h.ownerId !== memberId) continue;
     const p = byId.get(h.id);
     if (!p) {
       personalAdds.push(toPersonal(h));
+      continue;
+    }
+    if (p.kind !== 'expense') {
+      householdDeletes.push(h.id);
       continue;
     }
     let next = p;
@@ -65,5 +72,5 @@ export function syncOnOpen(
     if (next !== p) personalUpdates.push(next);
   }
 
-  return { personalUpdates, personalAdds, householdAdds: pushToHousehold(personal, household, memberId) };
+  return { personalUpdates, personalAdds, householdAdds: pushToHousehold(personal, household, memberId), householdDeletes };
 }

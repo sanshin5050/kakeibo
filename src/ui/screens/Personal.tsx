@@ -51,7 +51,7 @@ export function Personal({ me, personal, household, repos, now, onDone }: Person
 
   async function mutate(
     t: Transaction, build: (at: string, h: HouseholdTransaction | undefined) => {
-      p: Partial<Transaction>; h?: Partial<HouseholdTransaction>; addHousehold?: boolean;
+      p: Partial<Transaction>; h?: Partial<HouseholdTransaction>; addHousehold?: boolean; removeHousehold?: boolean;
     },
   ) {
     setError(null);
@@ -62,7 +62,9 @@ export function Personal({ me, personal, household, repos, now, onDone }: Person
       const r = build(at, h);
       const next = { ...t, ...r.p, updatedAt: at };
       await repos.personal.updateTransactions([next]);
-      if (h && r.h) await repos.household.updateTransactions([{ ...h, ...r.h, updatedAt: at }]);
+      if (h && r.removeHousehold) {
+        if (h.ownerId === me.id) await repos.household.deleteTransactions([h.id]); // owner-only
+      } else if (h && r.h) await repos.household.updateTransactions([{ ...h, ...r.h, updatedAt: at }]);
       else if (!h && r.addHousehold) await repos.household.addTransactions([toHousehold(next, me.id, me.id)]);
       await onDone();
     } catch (e) {
@@ -73,7 +75,7 @@ export function Personal({ me, personal, household, repos, now, onDone }: Person
   }
 
   const changeKind = (t: Transaction, kind: Kind) => mutate(t, () => (
-    kind === 'expense' ? { p: { kind } } : { p: { kind, household: false }, h: { excluded: true } }
+    kind === 'expense' ? { p: { kind } } : { p: { kind, household: false }, removeHousehold: true }
   ));
   const changeCategory = (t: Transaction, v: { major: string; minor: string }) => mutate(t, () => ({
     p: { ...v, classifiedBy: 'manual' }, h: { ...v, classifiedBy: 'manual' },

@@ -98,11 +98,18 @@ describe('rule 3: proxy entries pulled in', () => {
   });
 });
 
-describe('kind guard on newer household row', () => {
-  it('keeps household=false for a non-expense personal row', () => {
-    const p = tx({ kind: 'income', household: false, amount: 5000, updatedAt: '2026-12-01T00:00:00Z' });
+describe('non-expense personal rows leave the household', () => {
+  it('deletes the own household row whose personal counterpart is not an expense', () => {
+    const p = tx({ kind: 'transfer', household: false, updatedAt: '2026-12-01T00:00:00Z' });
     const h = htx({ updatedAt: '2026-12-02T00:00:00Z', excluded: false });
     const r = syncOnOpen('m1', [p], [h]);
-    expect(r.personalUpdates[0].household).toBe(false);
+    expect(r.householdDeletes).toEqual(['t1']);
+    expect(r.personalUpdates).toEqual([]);
+    expect(r.householdAdds).toEqual([]);
+  });
+  it('never deletes rows owned by someone else, and keeps expense rows', () => {
+    const p = tx({ kind: 'income', household: false });
+    expect(syncOnOpen('m1', [p], [htx({ ownerId: 'm2' })]).householdDeletes).toEqual([]);
+    expect(syncOnOpen('m1', [tx()], [htx()]).householdDeletes).toEqual([]);
   });
 });

@@ -9,6 +9,7 @@ import { HOUSEHOLD_SHEETS, PERSONAL_SHEETS } from '../../src/store/schema';
 import { ensureSchema } from '../../src/store/ensureSchema';
 import { HouseholdRepo, PersonalRepo } from '../../src/store/repo';
 import type { Transaction } from '../../src/domain/types';
+import { toHousehold } from '../../src/store/sync';
 
 function fakeAuth(): Auth {
   let state: AuthState = 'signedOut';
@@ -138,6 +139,30 @@ describe('onboarding', () => {
     await waitFor(async () => {
       expect((await hr.load()).transactions.map((t) => t.id)).toEqual(['20261201-0001']);
     });
+  });
+
+  it('startup deletes own household rows whose personal row is no longer an expense', async () => {
+    const f = fakeServices();
+    const hid = await f.services.createSpreadsheet('household', 'H');
+    const pid = await f.services.createSpreadsheet('personal', 'P');
+    const hs = f.stores.get(hid)!; const ps = f.stores.get(pid)!;
+    await ensureSchema(hs, HOUSEHOLD_SHEETS); await ensureSchema(ps, PERSONAL_SHEETS);
+    const hr = new HouseholdRepo(hs); const pr = new PersonalRepo(ps);
+    await hr.saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1' }]);
+    await hr.saveSettings({ householdName: '田中家' });
+    await pr.saveSettings({ householdId: hid, memberId: 'm_1' });
+    const tx: Transaction = {
+      id: 'm_1-20261201-0001', date: '2026-12-01', month: '2026-12', amount: -500, accountId: 'a', payerId: 'm_1',
+      merchantRaw: 'x', merchant: 'x', major: '食費', minor: '', kind: 'transfer', household: false,
+      status: 'confirmed', classifiedBy: 'manual', source: 's', sourceRef: '1', dedupKey: 'k', memo: '',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    await pr.addTransactions([tx]);
+    await hr.addTransactions([{ ...toHousehold(tx, 'm_1', 'm_1') }]);
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/田中家/);
+    await waitFor(async () => expect((await hr.load()).transactions).toEqual([]));
   });
 
   it('shows the error and a reload button when startup throws', async () => {
