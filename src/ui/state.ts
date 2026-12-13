@@ -179,9 +179,10 @@ export function useAppState(s: AppServices): AppState {
     const member: Member = { id: randomId('m_'), name: displayName, email, groupId: group.id };
     // Personal settings first: a file without them is skipped on the next start.
     await repos.personal.saveSettings({ householdId: hid, memberId: member.id });
+    // Household settings before members: a member row never exists without the settings.
+    await repos.household.saveSettings({ householdName, defaultGroupId: group.id });
     await repos.household.saveGroups([group]);
     await repos.household.saveMembers([member]);
-    await repos.household.saveSettings({ householdName, defaultGroupId: group.id });
     await finish(hid, pid);
   }), [s, guard, finish]);
 
