@@ -11,6 +11,8 @@ export interface ImportContext {
   existing: Transaction[];
   classifyFn: (t: Transaction) => Transaction;
   householdFromMonth?: string;
+  /** Ids that must not be generated (e.g. household rows, ids from earlier parts of the same import). */
+  reservedIds?: Set<string>;
   now: string;
   fileName: string;
 }
@@ -49,7 +51,7 @@ export function planImport(rows: ParsedRow[], skipped: number[], ctx: ImportCont
   const existingKeys = new Set(
     existing.filter((t) => t.accountId === account.id && !removed.has(t.id)).map((t) => t.dedupKey),
   );
-  const usedIds = new Set(existing.map((t) => t.id));
+  const usedIds = new Set([...existing.map((t) => t.id), ...(ctx.reservedIds ?? [])]);
 
   const toAdd: Transaction[] = [];
   let duplicates = 0;
@@ -67,7 +69,7 @@ export function planImport(rows: ParsedRow[], skipped: number[], ctx: ImportCont
     const month = r.date.slice(0, 7);
     let household = kind === 'expense' && r.household !== false;
     if (ctx.householdFromMonth && month < ctx.householdFromMonth) household = false;
-    const id = newId(r.date, usedIds);
+    const id = newId(r.date, usedIds, `${ctx.memberId}-`);
     usedIds.add(id);
     toAdd.push(ctx.classifyFn({
       id, date: r.date, month, amount: r.amount,

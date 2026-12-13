@@ -26,7 +26,7 @@ const MF_CSV = '"計算対象","日付","内容","金額（円）","保有金融
   + '"1","2026/12/03","ローソン","-1280","テスト楽天カード","食費","コンビニ","","0","id-001"\n'
   + '"1","2026/12/25","給与","250000","テスト銀行","収入","給与","","0","id-004"\n';
 
-async function setup(opts: { accounts?: Account[]; slow?: boolean } = {}) {
+async function setup(opts: { accounts?: Account[]; slow?: boolean; failHouseholdOnce?: boolean } = {}) {
   const pStore = new MemoryTableStore();
   const hStore = new MemoryTableStore();
   await ensureSchema(pStore, PERSONAL_SHEETS);
@@ -40,6 +40,14 @@ async function setup(opts: { accounts?: Account[]; slow?: boolean } = {}) {
     const orig = personal.addTransactions.bind(personal);
     personal.addTransactions = async (t) => {
       await new Promise<void>((r) => { release = r; });
+      return orig(t);
+    };
+  }
+  if (opts.failHouseholdOnce) {
+    const orig = household.addTransactions.bind(household);
+    let failed = false;
+    household.addTransactions = async (t) => {
+      if (!failed) { failed = true; throw new Error('boom'); }
       return orig(t);
     };
   }
@@ -167,5 +175,40 @@ describe('Import screen', () => {
     fireEvent.change(sel, { target: { value: 'a_card' } });
     await waitFor(() => expect(screen.getByText('範囲外').nextSibling?.textContent).toBe('1件'));
     expect(screen.getByText('追加').nextSibling?.textContent).toBe('0件');
+  });
+
+  it('after a failed commit the screen reloads and a retry adds no duplicates', async () => {
+    const t = await setup({ failHouseholdOnce: true });
+    t.pick('a.csv', CARD_CSV);
+    await screen.findByText('追加');
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await screen.findByRole('alert');
+    await waitFor(() => expect(t.onDone).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText('追加').nextSibling?.textContent).toBe('0件'));
+    expect((await t.personal.load()).transactions).toHaveLength(3);
+  });
+
+  it('mf with two institutions on one account keeps both aliases and unique ids', async () => {
+    const t = await setup();
+    t.pick('mf.csv', MF_CSV.replace('"テスト銀行"', '"テスト楽天カード別名"').replace('2026/12/25', '2026/12/03'));
+    for (const inst of ['テスト楽天カード', 'テスト楽天カード別名']) {
+      fireEvent.change(await screen.findByLabelText(`${inst}の口座`), { target: { value: 'a_card' } });
+    }
+    fireEvent.click(await screen.findByRole('button', { name: '取り込む' }));
+    await waitFor(() => expect(t.onDone).toHaveBeenCalled());
+    const p = await t.personal.load();
+    expect(p.accounts[0].mfAliases.sort()).toEqual(['テスト楽天カード', 'テスト楽天カード別名']);
+    expect(new Set(p.transactions.map((x) => x.id)).size).toBe(p.transactions.length);
+  });
+
+  it('allows saving only alias mappings when no rows are added', async () => {
+    const t = await setup();
+    t.pick('mf.csv', MF_ONE);
+    fireEvent.change(await screen.findByLabelText('テスト楽天カードの口座'), { target: { value: 'a_card' } });
+    fireEvent.click(await screen.findByRole('button', { name: '取り込む' }));
+    await waitFor(() => expect(t.onDone).toHaveBeenCalledTimes(1));
+    t.pick('mf2.csv', MF_ONE);
+    await waitFor(() => expect(screen.getByText('重複').nextSibling?.textContent).toBe('1件'));
+    expect((screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

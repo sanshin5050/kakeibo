@@ -116,7 +116,7 @@ describe('planImport fields', () => {
       classifiedBy: 'unclassified', status: 'confirmed', memo: '', major: '', updatedAt: '2026-12-13T00:00:00Z',
       accountId: 'acc1',
     });
-    expect(p.toAdd.map((x) => x.id)).toEqual(['20261201-0001', '20261201-0002']);
+    expect(p.toAdd.map((x) => x.id)).toEqual(['me-20261201-0001', 'me-20261201-0002']);
     expect(p.period).toEqual({ from: '2026-12-01', to: '2026-12-01' });
   });
   it('counts unclassified after classifyFn, and reports skipped and null period', () => {

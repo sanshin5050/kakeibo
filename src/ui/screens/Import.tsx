@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import type { Account, AccountType, ImportDefinition, Member, ParsedRow } from '../../domain/types';
+import type { Account, AccountType, ImportDefinition, Member } from '../../domain/types';
 import { classify } from '../../domain/classify';
 import { BUILTIN_DEFINITIONS, MF_DEFINITION } from '../../import/builtin';
 import { parseCsv } from '../../import/csv';
 import { decodeBytes } from '../../import/decode';
 import { applyDefinition } from '../../import/definition';
 import { detectDefinition } from '../../import/detect';
+import { planMfImport } from '../../import/mfPlan';
 import { planImport, type ImportPlan } from '../../import/plan';
+import { MfMapping, NEW_ACCOUNT, TypeSelect } from '../components/MfMapping';
 import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '../../store/repo';
 import { pushToHousehold } from '../../store/sync';
 
@@ -20,22 +22,9 @@ export interface ImportProps {
   onNeedMapping?: (rows: string[][]) => void;
 }
 
-const TYPE_LABELS: Record<AccountType, string> = {
-  card: 'カード', bank: '銀行', emoney: '電子マネー', securities: '証券', cash: '現金',
-};
-const NEW_ACCOUNT = '__new__';
-
 function newAccountId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   return 'a_' + Array.from(bytes, (b) => (b % 36).toString(36)).join('');
-}
-
-function TypeSelect({ value, onChange, label }: { value: AccountType; onChange: (t: AccountType) => void; label: string }) {
-  return (
-    <select aria-label={label} value={value} onChange={(e) => onChange((e.target as HTMLSelectElement).value as AccountType)}>
-      {(Object.keys(TYPE_LABELS) as AccountType[]).map((t) => <option key={t} value={t}>{TYPE_LABELS[t]}</option>)}
-    </select>
-  );
 }
 
 function AddAccountForm({ def, me, members, onAdd }: {
@@ -98,6 +87,8 @@ export function Import(props: ImportProps) {
   useEffect(() => { setAccounts(personal.accounts); }, [personal.accounts]);
 
   const definitions = useMemo(() => [...BUILTIN_DEFINITIONS, ...personal.definitions], [personal.definitions]);
+  const definitionsRef = useRef(definitions);
+  definitionsRef.current = definitions;
   const head = queue[0];
 
   useEffect(() => {
@@ -115,7 +106,7 @@ export function Import(props: ImportProps) {
         if (cancelled) return;
         setError(null);
         setLoaded({ fileName: head.name, rows });
-        setDefId(detectDefinition(rows, definitions)?.id ?? '');
+        setDefId(detectDefinition(rows, definitionsRef.current)?.id ?? '');
       } catch (e) {
         if (cancelled) return;
         setError(`${head.name}: ${e instanceof Error ? e.message : String(e)}`);
@@ -131,64 +122,56 @@ export function Import(props: ImportProps) {
     () => (loaded && def ? applyDefinition(loaded.rows, def) : null),
     [loaded, def],
   );
-  const myAccounts = accounts.filter((a) => a.ownerId === me.id);
-  const defAccounts = def ? myAccounts.filter((a) => a.definitionId === def.id) : [];
+  const myAccounts = useMemo(() => accounts.filter((a) => a.ownerId === me.id), [accounts, me.id]);
+  const defAccounts = useMemo(
+    () => (def ? myAccounts.filter((a) => a.definitionId === def.id) : []),
+    [myAccounts, def],
+  );
 
   useEffect(() => {
     if (!def || isMf) return;
     if (!defAccounts.some((a) => a.id === accountId)) setAccountId(defAccounts.length === 1 ? defAccounts[0].id : '');
-  }, [def, isMf, accounts]);
+  }, [def, isMf, defAccounts, accountId]);
 
-  const groups = useMemo(() => {
-    const m = new Map<string, ParsedRow[]>();
-    if (parsed && isMf) for (const r of parsed.rows) m.set(r.institution ?? '', [...(m.get(r.institution ?? '') ?? []), r]);
-    return m;
-  }, [parsed, isMf]);
+  const institutions = useMemo(
+    () => (parsed && isMf ? [...new Set(parsed.rows.map((r) => r.institution ?? ''))] : []),
+    [parsed, isMf],
+  );
 
   // Per-institution choice: explicit selection, else an account that already lists the alias, else "new".
   const choiceFor = (inst: string): string =>
-    mapping[inst] ?? myAccounts.find((a) => a.mfAliases.includes(inst))?.id ?? NEW_ACCOUNT;
+    mapping[inst] ?? (inst === '' ? undefined : myAccounts.find((a) => a.mfAliases.includes(inst))?.id) ?? NEW_ACCOUNT;
   const draftFor = (inst: string) => drafts[inst] ?? { name: inst || 'マネーフォワードME', type: 'bank' as AccountType };
   const mfAccountFor = (inst: string): Account => {
-    const c = choiceFor(inst);
-    const existing = myAccounts.find((a) => a.id === c);
-    if (existing) return existing.mfAliases.includes(inst) ? existing : { ...existing, mfAliases: [...existing.mfAliases, inst] };
+    const existing = myAccounts.find((a) => a.id === choiceFor(inst));
+    if (existing) return existing;
     const d = draftFor(inst);
     newIds.current[inst] ??= newAccountId();
     return {
       id: newIds.current[inst], name: d.name, type: d.type, ownerId: me.id, definitionId: MF_DEFINITION.id,
-      primaryHolderId: me.id, cutoverDate: '', mfAliases: [inst],
+      primaryHolderId: me.id, cutoverDate: '', mfAliases: [],
     };
   };
 
   const result = useMemo(() => {
     if (!loaded || !def || !parsed) return null;
     const classifyFn = (t: Parameters<typeof classify>[0]) => classify(t, household.rules);
-    const base = { definition: def, memberId: me.id, existing: personal.transactions, classifyFn, now: now(), fileName: loaded.fileName };
-    const parts: { account: Account; plan: ImportPlan }[] = [];
+    const reservedIds = new Set(household.transactions.map((h) => h.id));
+    const base = {
+      definition: def, memberId: me.id, existing: personal.transactions, classifyFn, reservedIds,
+      now: now(), fileName: loaded.fileName,
+    };
     if (isMf) {
-      for (const [inst, rows] of groups) {
-        const account = mfAccountFor(inst);
-        parts.push({ account, plan: planImport(rows, [], { ...base, account, householdFromMonth: fromMonth }) });
-      }
-      const sum = parts.map((p) => p.plan);
-      const skipped = parsed.skipped;
-      const dates = sum.flatMap((p) => (p.period ? [p.period.from, p.period.to] : [])).sort();
-      return {
-        parts,
-        total: {
-          toAdd: sum.flatMap((p) => p.toAdd), duplicates: sum.reduce((n, p) => n + p.duplicates, 0),
-          outOfRange: sum.reduce((n, p) => n + p.outOfRange, 0), skippedRows: skipped,
-          unclassified: sum.reduce((n, p) => n + p.unclassified, 0), removeIds: sum.flatMap((p) => p.removeIds),
-          newCutoverDate: null, period: dates.length ? { from: dates[0], to: dates[dates.length - 1] } : null,
-        } as ImportPlan,
-      };
+      const r = planMfImport(parsed.rows, parsed.skipped, mfAccountFor, new Set(accounts.map((a) => a.id)),
+        { ...base, householdFromMonth: fromMonth });
+      return { accounts: r.accounts, plan: r.plan, accountsChanged: r.accountsChanged };
     }
     const account = defAccounts.find((a) => a.id === accountId);
     if (!account) return null;
     const plan = planImport(parsed.rows, parsed.skipped, { ...base, account });
-    return { parts: [{ account, plan }], total: plan };
-  }, [loaded, def, parsed, accountId, accounts, mapping, drafts, fromMonth, personal.transactions, household.rules]);
+    return { accounts: [{ ...account, cutoverDate: plan.newCutoverDate ?? account.cutoverDate }], plan, accountsChanged: false };
+  }, [loaded, def, parsed, isMf, accountId, defAccounts, myAccounts, accounts, mapping, drafts, fromMonth,
+    personal.transactions, household.rules, household.transactions, me.id]);
 
   const finishFile = () => { setQueue((q) => q.slice(1)); };
 
@@ -196,26 +179,30 @@ export function Import(props: ImportProps) {
     if (!result || !loaded || running) return;
     setRunning(true);
     setError(null);
+    let wrote = false;
     try {
-      const { parts, total } = result;
-      await repos.personal.addTransactions(total.toAdd);
-      await repos.personal.deleteTransactions(total.removeIds);
-      const inHousehold = new Set(household.transactions.map((h) => h.id));
-      await repos.household.deleteTransactions(total.removeIds.filter((id) => inHousehold.has(id)));
-      const touched = new Map(parts.map((p) => [p.account.id, { ...p.account, cutoverDate: p.plan.newCutoverDate ?? p.account.cutoverDate }]));
+      const { plan } = result;
+      wrote = true;
+      await repos.personal.addTransactions(plan.toAdd);
+      await repos.personal.deleteTransactions(plan.removeIds);
+      const mine = new Set(household.transactions.filter((h) => h.ownerId === me.id).map((h) => h.id));
+      await repos.household.deleteTransactions(plan.removeIds.filter((id) => mine.has(id)));
+      const touched = new Map(result.accounts.map((a) => [a.id, a]));
       const nextAccounts = accounts.map((a) => touched.get(a.id) ?? a);
       for (const a of touched.values()) if (!nextAccounts.some((x) => x.id === a.id)) nextAccounts.push(a);
       await repos.personal.saveAccounts(nextAccounts);
       setAccounts(nextAccounts);
-      await repos.household.addTransactions(pushToHousehold(total.toAdd, household.transactions, me.id));
+      await repos.household.addTransactions(pushToHousehold(plan.toAdd, household.transactions, me.id));
       await repos.personal.addImportLog({
-        fileName: loaded.fileName, at: now(), added: total.toAdd.length, duplicates: total.duplicates,
+        fileName: loaded.fileName, at: now(), added: plan.toAdd.length, duplicates: plan.duplicates,
       });
-      setMessage(`${loaded.fileName}: ${total.toAdd.length}件を取り込みました`);
+      setMessage(`${loaded.fileName}: ${plan.toAdd.length}件を取り込みました`);
       finishFile();
       await props.onDone();
     } catch (e) {
       setError(`取り込みに失敗しました: ${e instanceof Error ? e.message : String(e)}`);
+      // Some writes may have happened: reload so the next 取り込む plans against fresh data.
+      if (wrote) await props.onDone().catch(() => undefined);
     } finally {
       setRunning(false);
     }
@@ -240,7 +227,8 @@ export function Import(props: ImportProps) {
     setQueue(files);
   };
 
-  const canImport = !running && result !== null && result.total.toAdd.length + result.total.removeIds.length > 0;
+  const canImport = !running && result !== null
+    && (result.plan.toAdd.length + result.plan.removeIds.length > 0 || result.accountsChanged);
 
   return (
     <section onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); takeFiles(e.dataTransfer?.files); }}>
@@ -281,34 +269,15 @@ export function Import(props: ImportProps) {
           )}
           {def && !isMf && defAccounts.length === 1 && <p>口座: {defAccounts[0].name}</p>}
           {isMf && (
-            <div>
-              <table>
-                <thead><tr><th>保有金融機関</th><th>口座</th></tr></thead>
-                <tbody>
-                  {[...groups.keys()].map((inst) => (
-                    <tr key={inst}>
-                      <td>{inst || '（不明）'}</td>
-                      <td>
-                        <select aria-label={`${inst}の口座`} value={choiceFor(inst)}
-                          onChange={(e) => setMapping({ ...mapping, [inst]: (e.target as HTMLSelectElement).value })}>
-                          {myAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                          <option value={NEW_ACCOUNT}>新しい口座として追加</option>
-                        </select>
-                        {choiceFor(inst) === NEW_ACCOUNT && (
-                          <TypeSelect label={`${inst}の種類`} value={draftFor(inst).type}
-                            onChange={(type) => setDrafts({ ...drafts, [inst]: { ...draftFor(inst), type } })} />
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <label>家計に載せる開始月
-                <input type="month" value={fromMonth} onInput={(e) => setFromMonth((e.target as HTMLInputElement).value)} />
-              </label>
-            </div>
+            <MfMapping
+              institutions={institutions} accounts={myAccounts} choiceFor={choiceFor}
+              typeFor={(i) => draftFor(i).type}
+              onChoose={(i, v) => setMapping({ ...mapping, [i]: v })}
+              onType={(i, type) => setDrafts({ ...drafts, [i]: { ...draftFor(i), type } })}
+              fromMonth={fromMonth} onMonth={setFromMonth}
+            />
           )}
-          {result && <Preview plan={result.total} />}
+          {result && <Preview plan={result.plan} />}
           {def && (
             <button type="button" disabled={!canImport} onClick={() => void commit()}>取り込む</button>
           )}
