@@ -105,4 +105,25 @@ describe('SheetsTableStore requests', () => {
     await s.setHeader('a', ['id', 'x', 'w']);
     expect(await s.readHeader('a')).toEqual(['id', 'x', 'w']);
   });
+
+  it('replaceAll is one PUT that blanks leftover rows in the same request', async () => {
+    const { fake, s } = await setup(['id', 'a']);
+    await s.append('明細', ['1', '2', '3'].map((id) => ({ id, a: id })));
+    fake.calls.length = 0;
+    await s.replaceAll('明細', [['9', 'z']]);
+    const writes = fake.calls.filter((c) => c.method !== 'GET');
+    expect(writes).toHaveLength(1);
+    expect(writes[0].method).toBe('PUT');
+    expect(decodeURIComponent(writes[0].url)).toContain("'明細'!A2:ZZ4");
+    expect(writes[0].body.values).toEqual([['9', 'z'], ['', ''], ['', '']]);
+    expect(await new SheetsTableStore('SS', fake.fetchFn).readAll('明細')).toEqual([['9', 'z']]);
+  });
+
+  it('a failing replaceAll leaves the old rows untouched', async () => {
+    const { fake, s } = await setup(['id', 'a']);
+    await s.append('明細', [{ id: '1', a: 'x' }, { id: '2', a: 'y' }]);
+    fake.failNth(2, { status: 500, message: 'boom' }); // 1st call re-reads the sheet, 2nd is the write
+    await expect(s.replaceAll('明細', [['9', 'z']])).rejects.toThrow(/500/);
+    expect(await new SheetsTableStore('SS', fake.fetchFn).readAll('明細')).toEqual([['1', 'x'], ['2', 'y']]);
+  });
 });
