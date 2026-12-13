@@ -28,7 +28,7 @@ export function CategoryPicker({ categories, value, onChange, disabled, immediat
         onChange={(e) => change({ major: (e.target as HTMLSelectElement).value, minor: '' })}>
         {majors.map((m) => <option key={m} value={m}>{m}</option>)}
       </select>
-      <select aria-label="小項目" value={draft.minor} disabled={disabled}
+      <select aria-label="中項目" value={draft.minor} disabled={disabled}
         onChange={(e) => change({ major: draft.major, minor: (e.target as HTMLSelectElement).value })}>
         <option value="">（なし）</option>
         {draft.minor !== '' && !minors.includes(draft.minor) && <option value={draft.minor}>{draft.minor}</option>}

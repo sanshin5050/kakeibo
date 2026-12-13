@@ -190,7 +190,7 @@ describe('Household screen', () => {
     const btn = screen.getByText('この費目にする') as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('大項目'), { target: { value: '食費' } });
-    fireEvent.change(screen.getByLabelText('小項目'), { target: { value: 'コンビニ' } });
+    fireEvent.change(screen.getByLabelText('中項目'), { target: { value: 'コンビニ' } });
     expect(spy).not.toHaveBeenCalled();
     fireEvent.click(btn);
     await waitFor(() => screen.getByText('この店は次回からこの費目にする'));
@@ -213,7 +213,7 @@ describe('Household screen', () => {
     fireEvent.click(screen.getByText('この費目にする'));
     await waitFor(() => expect((screen.getByLabelText('支払者') as HTMLSelectElement).disabled).toBe(true));
     expect((screen.getByLabelText('大項目') as HTMLSelectElement).disabled).toBe(true);
-    expect((screen.getByLabelText('小項目') as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByLabelText('中項目') as HTMLSelectElement).disabled).toBe(true);
     expect((screen.getByText('家計から外す') as HTMLButtonElement).disabled).toBe(true);
     release();
     await waitFor(() => expect((screen.getByLabelText('支払者') as HTMLSelectElement).disabled).toBe(false));
