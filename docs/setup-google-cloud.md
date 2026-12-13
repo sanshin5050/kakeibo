@@ -2,9 +2,9 @@
 
 このアプリがあなたの Google ドライブとスプレッドシートを使えるようにするための、最初に一度だけ行う設定です。費用はかかりません。所要時間は 30 分ほどです。
 
-用意するもの：Google アカウント、公開先の URL（例：`https://<ユーザー名>.github.io/kakeibo/`。まだ決まっていなければ後で追記できます）。
+用意するもの：Google アカウント、公開先の URL（`https://sanshin5050.github.io/kakeibo/`。まだ決まっていなければ後で追記できます）。
 
-なお、GitHub のアカウント `sanshin5050` は、アプリを公開する作業（Task 19）でだけ使います。この手順では使いません。
+公開の手順は [deploy-github-pages.md](deploy-github-pages.md) をご覧ください。
 
 ## 1. プロジェクトを作る
 
@@ -40,7 +40,7 @@
 2. アプリケーションの種類は「ウェブ アプリケーション」、名前は `kakeibo web` にします。
 3. 「承認済みの JavaScript 生成元」に、次の 2 つを追加します。
    - `http://localhost:5173`
-   - 公開 URL の生成元（例：`https://<ユーザー名>.github.io`。パスは含めません）
+   - 公開 URL の生成元（`https://sanshin5050.github.io`。パスは含めません）
 4. 「作成」を押し、表示された「クライアント ID」（`…apps.googleusercontent.com`）を控えます。これが `VITE_GOOGLE_CLIENT_ID` です。
 
 ## 5. API キーを作る
@@ -49,7 +49,7 @@
 2. 作成されたキーの「キーを制限」を開きます。
 3. 「アプリケーションの制限」で「ウェブサイト（HTTP リファラー）」を選び、次を追加します。
    - `http://localhost:5173/*`
-   - 公開 URL（例：`https://<ユーザー名>.github.io/kakeibo/*`）
+   - 公開 URL（`https://sanshin5050.github.io/kakeibo/*`）
 4. 「API の制限」で「キーを制限」を選び、「Google Picker API」だけにチェックを入れて保存します。
 5. キーの文字列を控えます。これが `VITE_GOOGLE_API_KEY` です。
 
@@ -70,4 +70,4 @@
    ```
 
 3. `.env.local` は自分のパソコンだけに置き、他人に渡したり公開したりしません。
-4. 公開するときの設定は、Task 19 で説明します。
+4. 公開するときの設定（GitHub の Variables への登録）は [deploy-github-pages.md](deploy-github-pages.md) で説明します。
