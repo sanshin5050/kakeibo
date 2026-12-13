@@ -40,6 +40,14 @@ export async function findOwnFiles(fetchFn: FetchFn): Promise<{ id: string; kind
   return out;
 }
 
+/** The kakeiboRole this app stamped on a file, or null for any other file. Works for picked files under drive.file. */
+export async function fileRole(fetchFn: FetchFn, fileId: string): Promise<FileKind | null> {
+  const data = await request<{ appProperties?: Record<string, string> }>(
+    fetchFn, `${FILES}/${encodeURIComponent(fileId)}?fields=appProperties`);
+  const role = data.appProperties?.kakeiboRole;
+  return role === 'household' || role === 'personal' ? role : null;
+}
+
 export async function shareWith(fetchFn: FetchFn, fileId: string, email: string): Promise<void> {
   await request(
     fetchFn,

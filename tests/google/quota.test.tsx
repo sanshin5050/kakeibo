@@ -34,6 +34,7 @@ function makeWorld() {
       return id;
     },
     pickHouseholdFile: async () => null,
+    fileRole: async () => null,
     openStore: (id) => new SheetsTableStore(id, fakes.get(id)!.fetchFn),
     shareWith: async () => {},
     now: () => '2026-12-13T00:00:00.000Z',

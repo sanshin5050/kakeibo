@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createKakeiboSpreadsheet, findOwnFiles, myEmail, shareWith } from '../../src/google/drive';
+import { createKakeiboSpreadsheet, fileRole, findOwnFiles, myEmail, shareWith } from '../../src/google/drive';
 
 function recorder(reply: unknown, status = 200) {
   const calls: { url: string; init?: RequestInit }[] = [];
@@ -64,5 +64,13 @@ describe('myEmail', () => {
     const u = new URL(r.calls[0].url);
     expect(u.origin + u.pathname).toBe('https://www.googleapis.com/drive/v3/about');
     expect(u.searchParams.get('fields')).toBe('user(emailAddress)');
+  });
+
+  it('fileRole reads the kakeiboRole appProperty of a file', async () => {
+    const r = recorder({ appProperties: { kakeiboRole: 'household' } });
+    expect(await fileRole(r.fetchFn, 'F 1')).toBe('household');
+    expect(r.calls[0].url).toBe('https://www.googleapis.com/drive/v3/files/F%201?fields=appProperties');
+    expect(await fileRole(recorder({}).fetchFn, 'F2')).toBeNull();
+    expect(await fileRole(recorder({ appProperties: { kakeiboRole: 'x' } }).fetchFn, 'F2')).toBeNull();
   });
 });

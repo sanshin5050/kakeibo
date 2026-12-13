@@ -42,6 +42,7 @@ function fakeServices(email = 'me@example.com') {
       return id;
     },
     pickHouseholdFile: async () => picked,
+    fileRole: async (id) => files.find((x) => x.id === id)?.kind ?? null,
     openStore: (id) => stores.get(id) as MemoryTableStore,
     shareWith: async (id) => { shared.push(id); },
     now: () => '2026-12-13T00:00:00.000Z',
@@ -88,13 +89,25 @@ describe('onboarding', () => {
     const store = f.stores.get(hid)!;
     await ensureSchema(store, HOUSEHOLD_SHEETS);
     await new HouseholdRepo(store).saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1' }]);
-    f.files.length = 0;
     f.setPicked(hid);
     render(<App services={f.services} />);
     await signIn();
     fireEvent.click(screen.getByRole('button', { name: '家計に参加する' }));
     await screen.findByText('家計の代表に、設定画面であなたのメールアドレスを登録してもらってください');
     expect(f.files.filter((x) => x.kind === 'personal')).toHaveLength(0);
+  });
+
+  it('join refuses a picked file that is not a household file and writes nothing to it', async () => {
+    const f = fakeServices();
+    const other = 'UNRELATED';
+    f.stores.set(other, new MemoryTableStore()); // a spreadsheet this app never created
+    f.setPicked(other);
+    render(<App services={f.services} />);
+    await signIn();
+    fireEvent.click(screen.getByRole('button', { name: '家計に参加する' }));
+    await screen.findByText('家計のファイルではありません。家計の代表から共有されたファイルを選んでください');
+    expect(await f.stores.get(other)!.listSheets()).toEqual([]);
+    expect(f.files).toEqual([]);
   });
 
   it('join household creates personal file for a matching email (case-insensitive)', async () => {
@@ -104,7 +117,6 @@ describe('onboarding', () => {
     await ensureSchema(store, HOUSEHOLD_SHEETS);
     await new HouseholdRepo(store).saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1' }]);
     await new HouseholdRepo(store).saveSettings({ householdName: '田中家' });
-    f.files.length = 0;
     f.setPicked(hid);
     render(<App services={f.services} />);
     await signIn();

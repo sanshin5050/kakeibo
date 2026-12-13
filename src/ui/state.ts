@@ -3,7 +3,7 @@ import type { Group, Member } from '../domain/types';
 import { randomId } from '../domain/ids';
 import { nowIso } from '../domain/time';
 import { createAuth, DRIVE_FILE_SCOPE, makeGisTokenClient, type Auth } from '../google/auth';
-import { createKakeiboSpreadsheet, findOwnFiles, myEmail, shareWith, type FileKind } from '../google/drive';
+import { createKakeiboSpreadsheet, fileRole, findOwnFiles, myEmail, shareWith, type FileKind } from '../google/drive';
 import { googleFetch } from '../google/http';
 import { pickHouseholdFile } from '../google/picker';
 import { SheetsTableStore } from '../google/sheetsStore';
@@ -19,6 +19,8 @@ export interface AppServices {
   findOwnFiles(): Promise<{ id: string; kind: FileKind; name: string }[]>;
   createSpreadsheet(kind: FileKind, title: string): Promise<string>;
   pickHouseholdFile(): Promise<string | null>;
+  /** The kakeiboRole stamped on a file, or null if it is not one of this app's files. */
+  fileRole(fileId: string): Promise<FileKind | null>;
   openStore(spreadsheetId: string): TableStore;
   shareWith(fileId: string, email: string): Promise<void>;
   now(): string;
@@ -54,6 +56,7 @@ export function createAppServices(env: AppEnv): AppServices | null {
       if (token === null) return Promise.reject(new Error('ログインが必要です'));
       return pickHouseholdFile(apiKey, appId, token);
     },
+    fileRole: (id) => fileRole(f, id),
     openStore: (id) => new SheetsTableStore(id, f),
     shareWith: (id, email) => shareWith(f, id, email),
     now: nowIso,
@@ -62,6 +65,7 @@ export function createAppServices(env: AppEnv): AppServices | null {
 
 export type Phase = 'signedOut' | 'loading' | 'onboarding' | 'ready';
 
+export const NOT_HOUSEHOLD_MESSAGE = '家計のファイルではありません。家計の代表から共有されたファイルを選んでください';
 export const UNKNOWN_EMAIL_MESSAGE = '家計の代表に、設定画面であなたのメールアドレスを登録してもらってください';
 
 export interface AppState {
@@ -217,6 +221,8 @@ export function useAppState(s: AppServices): AppState {
     setNotice(null);
     const hid = await s.pickHouseholdFile();
     if (!hid) return;
+    // Never write into a file that is not a household file (the user may have picked any spreadsheet).
+    if ((await s.fileRole(hid)) !== 'household') { setNotice(NOT_HOUSEHOLD_MESSAGE); return; }
     const hStore = s.openStore(hid);
     await ensureSchema(hStore, HOUSEHOLD_SHEETS);
     const email = (await s.myEmail()).toLowerCase();
