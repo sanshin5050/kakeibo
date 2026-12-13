@@ -262,3 +262,9 @@ table.stack { width: 100%; }
 .budget-group { display: flex; flex-direction: column; gap: 8px; }
 .budget-group h4 { margin: 8px 0 0; font-size: 0.9rem; }
 .warn { color: var(--critical); }
+
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin-bottom: 12px; background: var(--border); border-radius: var(--radius); }
+.seg button { border: 0; background: none; border-radius: var(--radius-sm); color: var(--text-2); min-height: 44px; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; }
+@media (min-width: 768px) { .seg { max-width: 360px; } }
+.empty-state { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }

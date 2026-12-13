@@ -44,7 +44,7 @@ function Configured({ services }: { services: AppServices }) {
           ) : tab === '自分' ? (
             <Personal
               me={state.me} personal={state.personal} household={state.household} repos={state.repos}
-              now={services.now} onDone={state.reload}
+              now={services.now} onDone={state.reload} onImport={() => setTab('取り込み')}
             />
           ) : tab === '入力' ? (
             <ManualEntry

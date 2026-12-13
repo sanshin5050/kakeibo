@@ -33,7 +33,7 @@ function Demo({ demo }: { demo: DemoData }) {
       <Shell who={`${data.household.settings.householdName ?? ''} / ${me.name}`} tab={tab} onTab={setTab}>
         {tab === '取り込み' ? <Import {...props} />
           : tab === '家計' ? <Household {...props} />
-          : tab === '自分' ? <Personal {...props} />
+          : tab === '自分' ? <Personal {...props} onImport={() => setTab('取り込み')} />
           : tab === '入力' ? <ManualEntry {...props} />
           : <Settings {...props} share={async () => undefined} />}
       </Shell>

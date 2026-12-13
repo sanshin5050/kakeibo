@@ -120,9 +120,22 @@ export async function buildDemo(nowIso: string): Promise<DemoData> {
   await household.addTransactions(householdTx);
   await personal.saveAccounts([
     { id: 'a_card', name: 'デモカード', type: 'card', ownerId: ME.id, definitionId: '', primaryHolderId: ME.id, cutoverDate: '', mfAliases: [] },
+    { id: 'a_bank2', name: 'デモ貯蓄銀行', type: 'bank', ownerId: ME.id, definitionId: '', primaryHolderId: ME.id, cutoverDate: '', mfAliases: [] },
     { id: 'a_bank', name: 'デモ銀行', type: 'bank', ownerId: ME.id, definitionId: '', primaryHolderId: ME.id, cutoverDate: '', mfAliases: [] },
   ]);
   await personal.addTransactions(personalTx);
-  await personal.addBalances([{ accountId: 'a_bank', date: localDate(nowIso), balance: 842350 }]);
+  // Month-end balances for the last 5 months plus today's, varying up and down; the second account starts later.
+  const bank = [610000, 688000, 655000, 771000, 742000];
+  const saving = [null, null, 300000, 300000, 420000];
+  const history = [];
+  for (let i = 0; i < 5; i++) {
+    const end = fmt(new Date(now.getFullYear(), now.getMonth() - (5 - i) + 1, 0));
+    history.push({ accountId: 'a_bank', date: end, balance: bank[i] });
+    const sv = saving[i];
+    if (sv !== null) history.push({ accountId: 'a_bank2', date: end, balance: sv });
+  }
+  history.push({ accountId: 'a_bank', date: localDate(nowIso), balance: 842350 });
+  history.push({ accountId: 'a_bank2', date: localDate(nowIso), balance: 450000 });
+  await personal.addBalances(history);
   return { me: ME, repos: { personal, household } };
 }

@@ -12,4 +12,8 @@ it('demo seed renders the household screen with a budget section', async () => {
   render(<Household me={me} personal={personal} household={household} repos={repos} now={() => nowIso} onDone={async () => undefined} />);
   expect(screen.getByLabelText('担当グループ別')).toBeTruthy();
   expect(household.transactions.length).toBeGreaterThan(40);
+  // Privacy: balances and total assets never show up on the household screen.
+  expect(document.body.textContent).not.toContain('総資産');
+  expect(document.body.textContent).not.toContain('842,350');
+  expect(document.body.textContent).not.toContain('残高');
 });

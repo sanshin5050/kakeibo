@@ -61,6 +61,19 @@ async function setup(opts: { ptxs: Transaction[]; htxs?: HouseholdTransaction[] 
 }
 
 describe('Personal screen', () => {
+  it('switches between spending and assets views', async () => {
+    await setup({ ptxs: [ptx('t1', { amount: -700 })] });
+    expect(screen.queryByText('総資産')).toBeNull();
+    expect(screen.getByText('口座')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '資産管理' }));
+    expect(screen.getByText('総資産')).toBeTruthy();
+    expect(screen.getByText('これから追加')).toBeTruthy();
+    expect(screen.getByLabelText('過去12か月の総資産の推移')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '支出管理' }));
+    expect(screen.queryByText('総資産')).toBeNull();
+    expect(screen.getByText('費目別')).toBeTruthy();
+  });
+
   it('return to household clears excluded', async () => {
     const p = ptx('t1', { household: false });
     const { personal, household } = await setup({

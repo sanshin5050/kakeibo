@@ -7,6 +7,7 @@ import { toHousehold } from '../../store/sync';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { TrendChart } from '../components/TrendChart';
 import { CategoryMeter } from '../components/CategoryMeter';
+import { Assets } from './Assets';
 import { MonthBar } from '../components/MonthBar';
 import { TxList, yen } from '../components/TxList';
 
@@ -16,6 +17,8 @@ export interface PersonalProps {
   household: HouseholdData;
   repos: { personal: PersonalRepo; household: HouseholdRepo };
   now: () => string;
+  /** Lets the empty 資産管理 view send the user to the 取り込み tab. */
+  onImport?: () => void;
   /** Resolves false when the reload failed; undefined counts as success. */
   onDone: () => Promise<boolean | void>;
 }
@@ -23,7 +26,8 @@ export interface PersonalProps {
 const KIND_LABEL: Record<Kind, string> = { expense: '支出', income: '収入', transfer: '振替' };
 const TREND_GROUPS = [{ id: 'income', name: '収入' }, { id: 'expense', name: '支出' }];
 
-export function Personal({ me, personal, household, repos, now, onDone }: PersonalProps) {
+export function Personal({ me, personal, household, repos, now, onDone, onImport }: PersonalProps) {
+  const [view, setView] = useState<'支出管理' | '資産管理'>('支出管理');
   const [month, setMonth] = useState(() => localDate(now()).slice(0, 7));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -107,8 +111,19 @@ export function Personal({ me, personal, household, repos, now, onDone }: Person
   );
 
   const balance = summary.income - summary.spent;
+  const seg = (
+    <div class="seg" role="group" aria-label="表示の切り替え">
+      {(['支出管理', '資産管理'] as const).map((v) => (
+        <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{v}</button>
+      ))}
+    </div>
+  );
+  if (view === '資産管理') {
+    return <>{seg}<Assets me={me} personal={personal} now={now} onImport={onImport} /></>;
+  }
   return (
     <>
+      {seg}
       <MonthBar month={month} onChange={setMonth} />
       {error !== null && <p role="alert">{error}</p>}
       <section class="two-col">

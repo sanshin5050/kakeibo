@@ -28,12 +28,14 @@ function topRounded(x: number, y: number, w: number, h: number, r: number): stri
   return `M${x},${y + h}V${y + k}Q${x},${y} ${x + k},${y}H${x + w - k}Q${x + w},${y} ${x + w},${y + k}V${y + h}Z`;
 }
 
-export function TrendChart({ rows, groups, label, grouped = false, tones }: {
+export function TrendChart({ rows, groups, label, grouped = false, tones, monthSuffix = '' }: {
   rows: TrendRow[]; groups: Group[]; label: (months: number) => string;
   /** Side-by-side bars per month instead of a stack. */
   grouped?: boolean;
   /** Fixed colour per series id ('good' | 'accent'); otherwise category slots 1..8 by series order. */
   tones?: Record<string, 'good' | 'accent'>;
+  /** Appended to the month in tooltips, e.g. '末' for month-end figures. */
+  monthSuffix?: string;
 }) {
   const months = useMonths();
   const shown = rows.slice(-months);
@@ -68,14 +70,14 @@ export function TrendChart({ rows, groups, label, grouped = false, tones }: {
           let y = yOf(0);
           return (
             <g key={r.month} class={isLast ? 'bar-g current' : 'bar-g'}>
-              {!grouped && <title>{`${monthLabel(r.month)} ${yen(totals[i])}`}</title>}
+              {!grouped && <title>{`${monthLabel(r.month)}${monthSuffix} ${yen(totals[i])}`}</title>}
               {grouped && keys.map((k, j) => {
                 const v = Math.max(0, r.values[k] ?? 0);
                 const h = (v / top) * plotH;
                 if (v === 0) return null;
                 return (
                   <path key={k} class={`seg ${colorClass(k)}`} d={topRounded(x + j * (barW + 2), yOf(0) - h, barW, h, 3)}>
-                    <title>{`${monthLabel(r.month)} ${nameOf.get(k) ?? k} ${yen(v)}`}</title>
+                    <title>{`${monthLabel(r.month)}${monthSuffix} ${nameOf.get(k) ?? k} ${yen(v)}`}</title>
                   </path>
                 );
               })}
