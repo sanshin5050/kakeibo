@@ -1,0 +1,156 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { afterEach, describe, expect, it } from 'vitest';
+import { App } from '../../src/ui/App';
+import type { AppServices } from '../../src/ui/state';
+import type { Auth, AuthState } from '../../src/google/auth';
+import type { FileKind } from '../../src/google/drive';
+import { MemoryTableStore } from '../../src/store/memoryStore';
+import { HOUSEHOLD_SHEETS, PERSONAL_SHEETS } from '../../src/store/schema';
+import { ensureSchema } from '../../src/store/ensureSchema';
+import { HouseholdRepo, PersonalRepo } from '../../src/store/repo';
+import type { Transaction } from '../../src/domain/types';
+
+function fakeAuth(): Auth {
+  let state: AuthState = 'signedOut';
+  const subs = new Set<(s: AuthState) => void>();
+  const set = (s: AuthState) => { state = s; subs.forEach((f) => f(s)); };
+  return {
+    state: () => state,
+    subscribe: (f) => { subs.add(f); return () => { subs.delete(f); }; },
+    signIn: () => set('active'),
+    reconnect: () => set('active'),
+    token: () => 't',
+    markExpired: () => set('expired'),
+  };
+}
+
+function fakeServices(email = 'me@example.com') {
+  const stores = new Map<string, MemoryTableStore>();
+  const files: { id: string; kind: FileKind; name: string }[] = [];
+  const shared: string[] = [];
+  let picked: string | null = null;
+  let n = 0;
+  const services: AppServices = {
+    auth: fakeAuth(),
+    myEmail: async () => email,
+    findOwnFiles: async () => files,
+    createSpreadsheet: async (kind, title) => {
+      const id = `F${++n}`;
+      stores.set(id, new MemoryTableStore());
+      files.push({ id, kind, name: title });
+      return id;
+    },
+    pickHouseholdFile: async () => picked,
+    openStore: (id) => stores.get(id) as MemoryTableStore,
+    shareWith: async (id) => { shared.push(id); },
+    now: () => '2026-12-13T00:00:00.000Z',
+  };
+  return { services, stores, files, setPicked: (id: string | null) => { picked = id; }, shared };
+}
+
+const signIn = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+  await screen.findByRole('button', { name: '家計を作る' }).catch(() => undefined);
+};
+
+afterEach(cleanup);
+
+describe('onboarding', () => {
+  it('create household creates both files and member', async () => {
+    const f = fakeServices();
+    render(<App services={f.services} />);
+    await signIn();
+    fireEvent.click(screen.getByRole('button', { name: '家計を作る' }));
+    fireEvent.input(screen.getByLabelText('世帯名'), { target: { value: '田中家' } });
+    fireEvent.input(screen.getByLabelText('あなたの表示名'), { target: { value: 'はな' } });
+    fireEvent.click(screen.getByRole('button', { name: '作成する' }));
+    await screen.findByText(/田中家/);
+    expect(f.files.map((x) => [x.kind, x.name])).toEqual([
+      ['household', '家計簿（家計）- 田中家'],
+      ['personal', '家計簿（個人）- はな'],
+    ]);
+    const hh = await new HouseholdRepo(f.stores.get('F1')!).load();
+    expect(hh.members).toHaveLength(1);
+    expect(hh.members[0]).toMatchObject({ name: 'はな', email: 'me@example.com' });
+    expect(hh.members[0].id).toMatch(/^m_[0-9a-z]{8}$/);
+    expect(hh.groups).toEqual([{ id: hh.members[0].groupId, name: 'はな' }]);
+    expect(hh.groups[0].id).toMatch(/^g_[0-9a-z]{8}$/);
+    expect(hh.settings).toMatchObject({ householdName: '田中家', defaultGroupId: hh.groups[0].id });
+    const p = await new PersonalRepo(f.stores.get('F2')!).load();
+    expect(p.settings).toMatchObject({ householdId: 'F1', memberId: hh.members[0].id });
+    expect(screen.getByText(/はな/)).toBeTruthy();
+  });
+
+  it('join household rejects unknown email', async () => {
+    const f = fakeServices('stranger@example.com');
+    const hid = await f.services.createSpreadsheet('household', 'H');
+    const store = f.stores.get(hid)!;
+    await ensureSchema(store, HOUSEHOLD_SHEETS);
+    await new HouseholdRepo(store).saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1' }]);
+    f.files.length = 0;
+    f.setPicked(hid);
+    render(<App services={f.services} />);
+    await signIn();
+    fireEvent.click(screen.getByRole('button', { name: '家計に参加する' }));
+    await screen.findByText('家計の代表に、設定画面であなたのメールアドレスを登録してもらってください');
+    expect(f.files.filter((x) => x.kind === 'personal')).toHaveLength(0);
+  });
+
+  it('join household creates personal file for a matching email (case-insensitive)', async () => {
+    const f = fakeServices('Me@Example.com');
+    const hid = await f.services.createSpreadsheet('household', 'H');
+    const store = f.stores.get(hid)!;
+    await ensureSchema(store, HOUSEHOLD_SHEETS);
+    await new HouseholdRepo(store).saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1' }]);
+    await new HouseholdRepo(store).saveSettings({ householdName: '田中家' });
+    f.files.length = 0;
+    f.setPicked(hid);
+    render(<App services={f.services} />);
+    await signIn();
+    fireEvent.click(screen.getByRole('button', { name: '家計に参加する' }));
+    await screen.findByText(/田中家/);
+    const personal = f.files.find((x) => x.kind === 'personal')!;
+    const p = await new PersonalRepo(f.stores.get(personal.id)!).load();
+    expect(p.settings).toMatchObject({ householdId: hid, memberId: 'm_1' });
+  });
+
+  it('existing user goes straight to ready and runs sync', async () => {
+    const f = fakeServices();
+    const hid = await f.services.createSpreadsheet('household', 'H');
+    const pid = await f.services.createSpreadsheet('personal', 'P');
+    const hs = f.stores.get(hid)!; const ps = f.stores.get(pid)!;
+    await ensureSchema(hs, HOUSEHOLD_SHEETS); await ensureSchema(ps, PERSONAL_SHEETS);
+    const hr = new HouseholdRepo(hs); const pr = new PersonalRepo(ps);
+    await hr.saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1' }]);
+    await hr.saveSettings({ householdName: '田中家' });
+    await pr.saveSettings({ householdId: hid, memberId: 'm_1' });
+    const tx: Transaction = {
+      id: '20261201-0001', date: '2026-12-01', month: '2026-12', amount: -500, accountId: 'a', payerId: 'm_1',
+      merchantRaw: 'x', merchant: 'x', major: '食費', minor: '', kind: 'expense', household: true,
+      status: 'confirmed', classifiedBy: 'manual', source: 's', sourceRef: '1', dedupKey: 'k', memo: '',
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    await pr.addTransactions([tx]);
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/田中家/);
+    expect(screen.queryByRole('button', { name: '家計を作る' })).toBeNull();
+    await waitFor(async () => {
+      expect((await hr.load()).transactions.map((t) => t.id)).toEqual(['20261201-0001']);
+    });
+  });
+
+  it('shows the error and a reload button when startup throws', async () => {
+    const f = fakeServices();
+    f.services.findOwnFiles = async () => { throw new Error('boom'); };
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/boom/);
+    expect(screen.getByRole('button', { name: '再読み込み' })).toBeTruthy();
+  });
+
+  it('shows a configuration message without services', () => {
+    render(<App services={null} />);
+    expect(screen.getByText(/VITE_GOOGLE_CLIENT_ID/)).toBeTruthy();
+  });
+});

@@ -1,4 +1,7 @@
 import { render } from 'preact';
 import { App } from './ui/App';
+import { createAppServices } from './ui/state';
 
-render(<App />, document.getElementById('app')!);
+// Created at startup so the Google Identity Services script preloads before the first click.
+const services = createAppServices(import.meta.env);
+render(<App services={services} />, document.getElementById('app')!);

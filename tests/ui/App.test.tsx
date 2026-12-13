@@ -4,7 +4,7 @@ import { App } from '../../src/ui/App';
 
 describe('App', () => {
   it('renders app title', () => {
-    render(<App />);
+    render(<App services={null} />);
     expect(screen.getByRole('heading', { name: '家計簿' })).toBeTruthy();
   });
 });

@@ -47,3 +47,14 @@ export async function shareWith(fetchFn: FetchFn, fileId: string, email: string)
     { role: 'writer', type: 'user', emailAddress: email },
   );
 }
+
+/** The signed-in user's email. Works under drive.file (no extra scope). */
+export async function myEmail(fetchFn: FetchFn): Promise<string> {
+  const data = await request<{ user?: { emailAddress?: string } }>(
+    fetchFn,
+    'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',
+  );
+  const email = data.user?.emailAddress;
+  if (!email) throw new Error('メールアドレスを取得できませんでした');
+  return email;
+}

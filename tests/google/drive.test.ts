@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createKakeiboSpreadsheet, findOwnFiles, shareWith } from '../../src/google/drive';
+import { createKakeiboSpreadsheet, findOwnFiles, myEmail, shareWith } from '../../src/google/drive';
 
 function recorder(reply: unknown, status = 200) {
   const calls: { url: string; init?: RequestInit }[] = [];
@@ -54,5 +54,15 @@ describe('drive', () => {
   it('throws with status and message on failure', async () => {
     const r = recorder({ error: { message: 'nope' } }, 403);
     await expect(shareWith(r.fetchFn, 'F1', 'a@example.com')).rejects.toThrow(/403.*nope/);
+  });
+});
+
+describe('myEmail', () => {
+  it('reads the signed-in user email from Drive about', async () => {
+    const r = recorder({ user: { emailAddress: 'me@example.com' } });
+    expect(await myEmail(r.fetchFn)).toBe('me@example.com');
+    const u = new URL(r.calls[0].url);
+    expect(u.origin + u.pathname).toBe('https://www.googleapis.com/drive/v3/about');
+    expect(u.searchParams.get('fields')).toBe('user(emailAddress)');
   });
 });
