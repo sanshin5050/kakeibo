@@ -1,3 +1,5 @@
+import type { KeyedRow } from './tableStore';
+
 export const SCHEMA_VERSION = 1;
 
 interface Codec { enc(v: unknown): string; dec(s: string): unknown }
@@ -13,14 +15,20 @@ export interface SheetDef {
 
 const str: Codec = { enc: (v) => String(v ?? ''), dec: (s) => s };
 const int: Codec = {
-  enc: (v) => String(v),
+  enc: (v) => {
+    if (typeof v !== 'number' || !Number.isInteger(v)) throw new Error(`not an integer: ${String(v)}`);
+    return String(v);
+  },
   dec: (s) => {
     if (!/^-?\d+$/.test(s)) throw new Error(`not an integer: "${s}"`);
     return Number(s);
   },
 };
 const bool: Codec = {
-  enc: (v) => (v ? 'TRUE' : 'FALSE'),
+  enc: (v) => {
+    if (typeof v !== 'boolean') throw new Error(`not a boolean: ${String(v)}`);
+    return v ? 'TRUE' : 'FALSE';
+  },
   dec: (s) => {
     if (s === 'TRUE') return true;
     if (s === 'FALSE') return false;
@@ -120,17 +128,24 @@ export const HOUSEHOLD_SHEETS: Record<string, string[]> = headers([
   HOUSEHOLD_TRANSACTIONS, MEMBERS, GROUPS, CATEGORIES, BUDGETS, RULES, SETTINGS,
 ]);
 
-/**
- * Object -> row. Without `header`, cells follow the canonical column order. With `header`
- * (the sheet's actual header), cells follow that order; unknown columns are written as ''.
- * `base` (an existing row in `header` order) supplies the values of unknown columns.
- */
-export function toRow<T>(sheet: SheetDef, obj: T, header?: string[], base?: string[]): string[] {
+/** Object -> keyed row (header name -> cell string). Throws on values that cannot be encoded. */
+export function toRow<T>(sheet: SheetDef, obj: T): KeyedRow {
   const o = obj as Record<string, unknown>;
-  const values = new Map<string, string>();
-  for (const col of sheet.columns) values.set(col.header, col.key === '*' ? col.codec.enc(obj) : col.codec.enc(o[col.key]));
-  if (!header) return sheet.columns.map((col) => values.get(col.header) as string);
-  return header.map((h, i) => values.get(h) ?? base?.[i] ?? '');
+  const out: KeyedRow = {};
+  for (const col of sheet.columns) {
+    try {
+      out[col.header] = col.key === '*' ? col.codec.enc(obj) : col.codec.enc(o[col.key]);
+    } catch (e) {
+      const id = sheet.idHeader ? String(o[sheet.columns.find((x) => x.header === sheet.idHeader)?.key ?? ''] ?? '') : '';
+      throw new Error(`${sheet.name}: column "${col.header}"${id ? ` (id ${id})` : ''}: ${(e as Error).message}`, { cause: e });
+    }
+  }
+  return out;
+}
+
+/** Keyed row -> cells in the given header order (unknown columns ''), for replaceAll. */
+export function toCells(row: KeyedRow, header: string[]): string[] {
+  return header.map((h) => row[h] ?? '');
 }
 
 /** Row -> object, matching columns by header name (not position). Throws with sheet/column/id on bad values. */
@@ -148,7 +163,12 @@ export function fromRow<T>(sheet: SheetDef, header: string[], row: string[]): T 
     } catch (e) {
       throw new Error(`${sheet.name}: column "${col.header}"${id ? ` (id ${id})` : ''}: ${(e as Error).message}`, { cause: e });
     }
-    if (col.key === '*') Object.assign(out, v as object);
+    if (col.key === '*') {
+      if (typeof v !== 'object' || v === null || Array.isArray(v) || (v as { id?: unknown }).id !== id) {
+        throw new Error(`${sheet.name}: column "${col.header}"${id ? ` (id ${id})` : ''}: JSON must be an object whose id matches`);
+      }
+      Object.assign(out, v);
+    }
     else out[col.key] = v;
   }
   return out as T;

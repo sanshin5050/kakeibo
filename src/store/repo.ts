@@ -5,7 +5,7 @@ import type {
 import type { TableStore } from './tableStore';
 import {
   ACCOUNTS, BALANCES, BUDGETS, CATEGORIES, DEFINITIONS, GROUPS, HOUSEHOLD_TRANSACTIONS, IMPORT_LOG, MEMBERS,
-  PERSONAL_TRANSACTIONS, RULES, SETTINGS, fromRow, toRow, type SheetDef,
+  PERSONAL_TRANSACTIONS, RULES, SETTINGS, fromRow, toCells, toRow, type SheetDef,
 } from './schema';
 
 export interface BalanceEntry { accountId: string; date: string; balance: number }
@@ -44,21 +44,13 @@ abstract class Repo {
 
   protected async add<T>(def: SheetDef, items: T[]): Promise<void> {
     if (items.length === 0) return;
-    const header = await this.store.readHeader(def.name);
-    await this.store.append(def.name, items.map((o) => toRow(def, o, header)));
+    await this.store.append(def.name, items.map((o) => toRow(def, o)));
   }
 
-  /** Updates rows by id, carrying over cells of columns this app does not know. */
-  protected async update<T extends { id: string }>(def: SheetDef, items: T[]): Promise<void> {
+  /** Updates rows by id; the store keeps cells of columns this app does not know. */
+  protected async update<T>(def: SheetDef, items: T[]): Promise<void> {
     if (items.length === 0) return;
-    const idHeader = def.idHeader as string;
-    const header = await this.store.readHeader(def.name);
-    const idAt = header.indexOf(idHeader);
-    const existing = new Map((await this.store.readAll(def.name)).map((r) => [r[idAt], r]));
-    await this.store.updateById(
-      def.name, idHeader,
-      items.map((o) => toRow(def, o, header, existing.get(o.id))),
-    );
+    await this.store.updateById(def.name, def.idHeader as string, items.map((o) => toRow(def, o)));
   }
 
   protected async remove(def: SheetDef, ids: string[]): Promise<void> {
@@ -66,15 +58,36 @@ abstract class Repo {
     await this.store.deleteById(def.name, def.idHeader as string, ids);
   }
 
-  protected async replace<T>(def: SheetDef, items: T[]): Promise<void> {
+  /**
+   * Makes an id-keyed sheet match `items`: updates existing ids (person-added columns kept),
+   * appends new ids, deletes ids no longer present.
+   */
+  protected async sync<T extends { id: string }>(def: SheetDef, items: T[]): Promise<void> {
+    const idHeader = def.idHeader as string;
     const header = await this.store.readHeader(def.name);
-    await this.store.replaceAll(def.name, items.map((o) => toRow(def, o, header)));
+    const at = header.indexOf(idHeader);
+    const have = new Set((await this.store.readAll(def.name)).map((r) => r[at]).filter((x) => x !== ''));
+    const keep = new Set(items.map((o) => o.id));
+    const gone = [...have].filter((id) => !keep.has(id));
+    await this.update(def, items.filter((o) => have.has(o.id)));
+    await this.add(def, items.filter((o) => !have.has(o.id)));
+    await this.remove(def, gone);
   }
 
-  protected async replaceSettings(record: Record<string, string>): Promise<void> {
+  /** replaceAll for sheets without an id column. Person-added columns on these sheets are NOT preserved. */
+  protected async replace<T>(def: SheetDef, items: T[]): Promise<void> {
+    const header = await this.store.readHeader(def.name);
+    await this.store.replaceAll(def.name, items.map((o) => toCells(toRow(def, o), header)));
+  }
+
+  /** Merges the given keys into 設定: updates existing keys, adds new ones, keeps all others. */
+  protected async mergeSettings(partial: Record<string, string>): Promise<void> {
     const header = await this.store.readHeader(SETTINGS.name);
-    const rows = Object.entries(record).map(([key, value]) => toRow(SETTINGS, { key, value }, header));
-    await this.store.replaceAll(SETTINGS.name, rows);
+    const k = header.indexOf('キー');
+    const have = new Set((await this.store.readAll(SETTINGS.name)).map((r) => r[k]));
+    const rows = Object.entries(partial).map(([key, value]) => toRow(SETTINGS, { key, value }));
+    await this.store.updateById(SETTINGS.name, 'キー', rows.filter((r) => have.has(r['キー'])));
+    await this.store.append(SETTINGS.name, rows.filter((r) => !have.has(r['キー'])));
   }
 }
 
@@ -93,11 +106,11 @@ export class PersonalRepo extends Repo {
   addTransactions(t: Transaction[]): Promise<void> { return this.add(PERSONAL_TRANSACTIONS, t); }
   updateTransactions(t: Transaction[]): Promise<void> { return this.update(PERSONAL_TRANSACTIONS, t); }
   deleteTransactions(ids: string[]): Promise<void> { return this.remove(PERSONAL_TRANSACTIONS, ids); }
-  saveAccounts(a: Account[]): Promise<void> { return this.replace(ACCOUNTS, a); }
+  saveAccounts(a: Account[]): Promise<void> { return this.sync(ACCOUNTS, a); }
   addBalances(b: BalanceEntry[]): Promise<void> { return this.add(BALANCES, b); }
   addImportLog(entry: ImportLogEntry): Promise<void> { return this.add(IMPORT_LOG, [entry]); }
-  saveDefinitions(d: ImportDefinition[]): Promise<void> { return this.replace(DEFINITIONS, d); }
-  saveSettings(record: Record<string, string>): Promise<void> { return this.replaceSettings(record); }
+  saveDefinitions(d: ImportDefinition[]): Promise<void> { return this.sync(DEFINITIONS, d); }
+  saveSettings(partial: Record<string, string>): Promise<void> { return this.mergeSettings(partial); }
 }
 
 export class HouseholdRepo extends Repo {
@@ -119,10 +132,10 @@ export class HouseholdRepo extends Repo {
   addTransactions(t: HouseholdTransaction[]): Promise<void> { return this.add(HOUSEHOLD_TRANSACTIONS, t); }
   updateTransactions(t: HouseholdTransaction[]): Promise<void> { return this.update(HOUSEHOLD_TRANSACTIONS, t); }
   deleteTransactions(ids: string[]): Promise<void> { return this.remove(HOUSEHOLD_TRANSACTIONS, ids); }
-  saveMembers(m: Member[]): Promise<void> { return this.replace(MEMBERS, m); }
-  saveGroups(g: Group[]): Promise<void> { return this.replace(GROUPS, g); }
+  saveMembers(m: Member[]): Promise<void> { return this.sync(MEMBERS, m); }
+  saveGroups(g: Group[]): Promise<void> { return this.sync(GROUPS, g); }
   saveCategories(c: CategoryMajor[]): Promise<void> { return this.replace(CATEGORIES, c); }
   saveBudgets(b: Budget[]): Promise<void> { return this.replace(BUDGETS, b); }
   saveRules(r: Rule[]): Promise<void> { return this.replace(RULES, r); }
-  saveSettings(record: Record<string, string>): Promise<void> { return this.replaceSettings(record); }
+  saveSettings(partial: Record<string, string>): Promise<void> { return this.mergeSettings(partial); }
 }

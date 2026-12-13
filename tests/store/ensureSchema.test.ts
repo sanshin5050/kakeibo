@@ -26,9 +26,9 @@ describe('ensureSchema', () => {
   it('adds missing sheet and appends missing column without losing data', async () => {
     const s = new MemoryTableStore();
     await s.addSheet('口座', ['口座ID', '名前']);
-    await s.append('口座', [['a1', 'カード']]);
+    await s.append('口座', [{ 口座ID: 'a1', 名前: 'カード' }]);
     await s.addSheet('設定', ['キー', '値']);
-    await s.append('設定', [['schemaVersion', '0'], ['householdId', 'h']]);
+    await s.append('設定', [{ キー: 'schemaVersion', 値: '0' }, { キー: 'householdId', 値: 'h' }]);
     await ensureSchema(s, PERSONAL_SHEETS);
     expect(await s.readHeader('口座')).toEqual(PERSONAL_SHEETS['口座']);
     expect((await s.readAll('口座'))[0].slice(0, 2)).toEqual(['a1', 'カード']);

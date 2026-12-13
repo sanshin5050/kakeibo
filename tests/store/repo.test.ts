@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_MAJORS } from '../../src/domain/categories';
-import type { HouseholdTransaction, Transaction } from '../../src/domain/types';
+import type { Account, HouseholdTransaction, Transaction } from '../../src/domain/types';
 import { ensureSchema } from '../../src/store/ensureSchema';
 import { MemoryTableStore } from '../../src/store/memoryStore';
 import { HouseholdRepo, PersonalRepo } from '../../src/store/repo';
@@ -41,7 +41,7 @@ describe('repos', () => {
     expect(d.accounts[0].name).toBe('N');
     expect(d.balances).toEqual([{ accountId: 'a1', date: '2026-01-31', balance: 5000 }]);
     expect(d.imports[0].added).toBe(3);
-    expect(d.settings).toEqual({ memberId: 'm1', schemaVersion: '1' });
+    expect(d.settings).toEqual({ schemaVersion: '1', memberId: 'm1' });
   });
 
   it('works with reordered columns and preserves person-added columns on update', async () => {
@@ -58,6 +58,33 @@ describe('repos', () => {
     const after = (await s.readAll('明細'))[0];
     expect(after[header.indexOf('私のメモ')]).toBe('残す');
     expect((await r.load()).transactions[0].amount).toBe(-999);
+  });
+
+  it('saveSettings merges and keeps schemaVersion', async () => {
+    const s = new MemoryTableStore();
+    await ensureSchema(s, PERSONAL_SHEETS);
+    const r = new PersonalRepo(s);
+    await r.saveSettings({ memberId: 'm1' });
+    await r.saveSettings({ memberId: 'm2', householdId: 'h' });
+    expect((await r.load()).settings).toEqual({ schemaVersion: '1', memberId: 'm2', householdId: 'h' });
+  });
+
+  it('saveAccounts syncs by id and keeps person-added columns', async () => {
+    const s = new MemoryTableStore();
+    await ensureSchema(s, PERSONAL_SHEETS);
+    const acc = (id: string, name: string): Account => ({ id, name, type: 'bank', ownerId: 'm1', definitionId: '', primaryHolderId: 'm1', cutoverDate: '', mfAliases: [] });
+    const r = new PersonalRepo(s);
+    await r.saveAccounts([acc('a1', 'A'), acc('a2', 'B')]);
+    const header = [...(await s.readHeader('口座')), '私'];
+    await s.setHeader('口座', header);
+    const rows = await s.readAll('口座');
+    rows[0][header.length - 1] = '残す';
+    await s.replaceAll('口座', rows);
+    await r.saveAccounts([acc('a1', 'A2'), acc('a3', 'C')]);
+    const after = await s.readAll('口座');
+    expect(after.map((x) => x[0])).toEqual(['a1', 'a3']);
+    expect(after[0][header.length - 1]).toBe('残す');
+    expect((await r.load()).accounts.map((x) => x.name)).toEqual(['A2', 'C']);
   });
 
   it('household repo saves and loads', async () => {
@@ -82,13 +109,13 @@ describe('repos', () => {
     expect(d.categories).toEqual([{ major: '食費', minors: ['外食'], groupId: 'g1' }]);
     expect(d.budgets[0].amount).toBe(30000);
     expect(d.rules[0].excludeFromHousehold).toBe(true);
-    expect(d.settings).toEqual({ householdName: '家' });
+    expect(d.settings).toEqual({ schemaVersion: '1', householdName: '家' });
   });
 
   it('load throws a descriptive error on malformed cells', async () => {
     const s = new MemoryTableStore();
     await ensureSchema(s, PERSONAL_SHEETS);
-    await s.append('残高', [['a1', '2026-01-31', 'abc']]);
+    await s.append('残高', [{ 口座: 'a1', 日付: '2026-01-31', 残高: 'abc' }]);
     await expect(new PersonalRepo(s).load()).rejects.toThrow(/残高.*残高/);
   });
 });

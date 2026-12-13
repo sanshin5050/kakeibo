@@ -25,13 +25,9 @@ export async function ensureSchema(store: TableStore, sheets: Record<string, str
   if (SETTINGS.name in sheets) {
     const header = await store.readHeader(SETTINGS.name);
     const k = header.indexOf('キー');
-    const v = header.indexOf('値');
     const rows = await store.readAll(SETTINGS.name);
     if (!rows.some((r) => r[k] === 'schemaVersion')) {
-      const row = header.map(() => '');
-      row[k] = 'schemaVersion';
-      row[v] = String(SCHEMA_VERSION);
-      await store.append(SETTINGS.name, [row]);
+      await store.append(SETTINGS.name, [{ キー: 'schemaVersion', 値: String(SCHEMA_VERSION) }]);
     }
   }
 }

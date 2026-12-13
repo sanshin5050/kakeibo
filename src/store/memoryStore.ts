@@ -1,4 +1,4 @@
-import type { TableStore } from './tableStore';
+import type { KeyedRow, TableStore } from './tableStore';
 
 interface Sheet { header: string[]; rows: string[][] }
 
@@ -30,17 +30,28 @@ export class MemoryTableStore implements TableStore {
 
   async readAll(sheet: string): Promise<string[][]> { return this.get(sheet).rows.map((r) => [...r]); }
 
-  async append(sheet: string, rows: string[][]): Promise<void> {
-    this.get(sheet).rows.push(...rows.map((r) => [...r]));
+  private checkKeys(s: Sheet, sheet: string, row: KeyedRow): void {
+    for (const k of Object.keys(row)) {
+      if (!s.header.includes(k)) throw new Error(`Column not found: ${sheet}.${k}`);
+    }
   }
 
-  async updateById(sheet: string, idColumn: string, rows: string[][]): Promise<void> {
+  async append(sheet: string, rows: KeyedRow[]): Promise<void> {
+    const s = this.get(sheet);
+    for (const r of rows) this.checkKeys(s, sheet, r);
+    s.rows.push(...rows.map((r) => s.header.map((h) => r[h] ?? '')));
+  }
+
+  async updateById(sheet: string, idColumn: string, rows: KeyedRow[]): Promise<void> {
     const s = this.get(sheet);
     const i = this.idIndex(s, sheet, idColumn);
     for (const row of rows) {
-      const at = s.rows.findIndex((r) => r[i] === row[i]);
-      if (at < 0) throw new Error(`Row not found: ${sheet}.${idColumn}=${row[i]}`);
-      s.rows[at] = [...row];
+      this.checkKeys(s, sheet, row);
+      const id = row[idColumn];
+      const hits = s.rows.filter((r) => r[i] === id);
+      if (hits.length === 0) throw new Error(`Row not found: ${sheet}.${idColumn}=${id}`);
+      if (hits.length > 1) throw new Error(`Duplicate id: ${sheet}.${idColumn}=${id}`);
+      s.header.forEach((h, c) => { if (h in row) hits[0][c] = row[h]; });
     }
   }
 
