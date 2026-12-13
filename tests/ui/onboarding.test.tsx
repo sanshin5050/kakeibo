@@ -202,7 +202,43 @@ describe('onboarding', () => {
     await screen.findByText(/田中家/);
   });
 
-  it('errors before writing when the member is missing from the household', async () => {
+  it('household writes failing after personal settings were saved: restart shows onboarding', async () => {
+    const f = fakeServices();
+    const open = f.services.openStore;
+    f.services.openStore = (id) => {
+      const st = open(id);
+      if (id === 'F1') st.append = async () => { throw new Error('household write failed'); };
+      return st;
+    };
+    render(<App services={f.services} />);
+    await signIn();
+    fireEvent.click(screen.getByRole('button', { name: '家計を作る' }));
+    fireEvent.input(screen.getByLabelText('世帯名'), { target: { value: '田中家' } });
+    fireEvent.input(screen.getByLabelText('あなたの表示名'), { target: { value: 'はな' } });
+    fireEvent.click(screen.getByRole('button', { name: '作成する' }));
+    await screen.findByText(/household write failed/);
+    cleanup();
+    f.services.openStore = open;
+    delete (f.stores.get('F1') as Partial<MemoryTableStore>).append;
+    render(<App services={f.services} />);
+    await screen.findByRole('button', { name: '家計を作る' });
+  });
+
+  it('a network error while opening the household shows the error screen', async () => {
+    const f = fakeServices();
+    const hid = await f.services.createSpreadsheet('household', 'H');
+    const pid = await f.services.createSpreadsheet('personal', 'P');
+    await ensureSchema(f.stores.get(pid)!, PERSONAL_SHEETS);
+    await new PersonalRepo(f.stores.get(pid)!).saveSettings({ householdId: hid, memberId: 'm_1' });
+    const open = f.services.openStore;
+    f.services.openStore = (id) => { if (id === hid) throw new Error('network down'); return open(id); };
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/network down/);
+    expect(screen.getByRole('button', { name: '再読み込み' })).toBeTruthy();
+  });
+
+  it('missing member in the household file counts as incomplete (onboarding)', async () => {
     const f = fakeServices();
     const hid = await f.services.createSpreadsheet('household', 'H');
     const pid = await f.services.createSpreadsheet('personal', 'P');
@@ -210,8 +246,7 @@ describe('onboarding', () => {
     await ensureSchema(f.stores.get(pid)!, PERSONAL_SHEETS);
     await new PersonalRepo(f.stores.get(pid)!).saveSettings({ householdId: hid, memberId: 'm_x' });
     render(<App services={f.services} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
-    await screen.findByText(/メンバー情報が見つかりません/);
+    await signIn();
   });
 
   it('a cancelled picker changes nothing', async () => {

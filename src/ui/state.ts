@@ -142,6 +142,11 @@ export function useAppState(s: AppServices): AppState {
       await ensureSchema(store, PERSONAL_SHEETS);
       const settings = (await new PersonalRepo(store).load()).settings;
       if (settings.householdId && settings.memberId) {
+        // Complete only if the household lists this member (else onboarding was interrupted).
+        const hStore = s.openStore(settings.householdId);
+        await ensureSchema(hStore, HOUSEHOLD_SHEETS);
+        const members = (await new HouseholdRepo(hStore).load()).members;
+        if (!members.some((m) => m.id === settings.memberId)) continue;
         await finish(settings.householdId, f.id);
         return;
       }
