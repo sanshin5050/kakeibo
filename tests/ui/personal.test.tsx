@@ -106,8 +106,10 @@ describe('Personal screen', () => {
       ptx('t2', { amount: -700 }),
       ptx('t3', { kind: 'income', household: false, amount: 9000 }),
     ] });
-    expect(screen.getAllByText('+¥9,000').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('¥1,000').length).toBeGreaterThan(0);
+    const stat = (label: string) => [...document.querySelectorAll('.stat')].find((e) => e.textContent!.startsWith(label)) as HTMLElement;
+    expect(within(stat('収入')).getByText('+¥9,000')).toBeTruthy();
+    expect(within(stat('支出')).getByText('¥1,000')).toBeTruthy();
+    expect(within(stat('収支')).getByText('+¥8,000')).toBeTruthy();
     expect(document.body.textContent).toContain('家計分 ¥700 ・ 個人分 ¥300');
     expect(screen.getByText('銀行A').parentElement!.textContent).toContain('¥5,000');
     expect(screen.getByText('2026-12-10 時点')).toBeTruthy();

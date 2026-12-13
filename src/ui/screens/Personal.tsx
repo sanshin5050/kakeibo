@@ -88,12 +88,18 @@ export function Personal({ me, personal, household, repos, now, onDone }: Person
 
   const actions = (t: Transaction) => (
     <div class="edit">
+      <div class="field">
+        <span class="field-label" aria-hidden="true">種別</span>
       <select aria-label="種別" value={t.kind} disabled={busy}
         onChange={(e) => void changeKind(t, (e.target as HTMLSelectElement).value as Kind)}>
         {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
       </select>
-      <CategoryPicker categories={household.categories} disabled={busy} value={{ major: t.major, minor: t.minor }}
-        onChange={(v) => void changeCategory(t, v)} />
+      </div>
+      <div class="field">
+        <span class="field-label" aria-hidden="true">費目</span>
+        <CategoryPicker categories={household.categories} disabled={busy} value={{ major: t.major, minor: t.minor }}
+          onChange={(v) => void changeCategory(t, v)} />
+      </div>
       {t.kind === 'expense' && !t.household && (
         <button type="button" disabled={busy} onClick={() => void restore(t)}>家計に戻す</button>
       )}
@@ -102,10 +108,11 @@ export function Personal({ me, personal, household, repos, now, onDone }: Person
 
   const balance = summary.income - summary.spent;
   return (
-    <section class="two-col">
+    <>
+      <MonthBar month={month} onChange={setMonth} />
+      {error !== null && <p role="alert">{error}</p>}
+      <section class="two-col">
       <div class="col-main">
-        <MonthBar month={month} onChange={setMonth} />
-        {error !== null && <p role="alert">{error}</p>}
         <div class="card">
           <div class="stats">
             <div class="stat"><span class="muted"><i class="mark good" aria-hidden="true" />収入</span><span class="num">+{yen(summary.income)}</span></div>
@@ -135,20 +142,21 @@ export function Personal({ me, personal, household, repos, now, onDone }: Person
         </div>
         <div class="card">
           <h2>費目別</h2>
-          <CategoryMeter rows={byMajor} total={summary.spent} categories={household.categories}
+          <CategoryMeter rows={byMajor} total={summary.spent}
             active={null} />
         </div>
         <div class="card">
           <h2>推移</h2>
-          <TrendChart rows={trend} groups={TREND_GROUPS} label={(n) => `過去${n}か月の収入・支出`} />
+          <TrendChart rows={trend} groups={TREND_GROUPS} grouped tones={{ income: 'good', expense: 'accent' }} label={(n) => `過去${n}か月の収入・支出`} />
         </div>
       </div>
       <div class="col-side card">
         <div class="card-head"><h2>明細</h2></div>
-        <TxList items={items} categories={household.categories} actions={actions} detail={(t) => (
+        <TxList items={items} dayTotal={(t) => (t.kind === 'expense' ? -t.amount : 0)} actions={actions} detail={(t) => (
           <>{KIND_LABEL[t.kind]}{t.kind === 'expense' && !t.household ? <> <span class="badge">家計外</span></> : ''}</>
         )} />
       </div>
-    </section>
+      </section>
+    </>
   );
 }

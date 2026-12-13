@@ -13,17 +13,16 @@ describe('view helpers', () => {
     const g = groupByDay([{ date: 'a', v: 1 }, { date: 'a', v: 2 }, { date: 'b', v: 5 }], (t) => t.v);
     expect(g.map((x) => [x.date, x.items.length, x.total])).toEqual([['a', 2, 3], ['b', 1, 5]]);
   });
-  it('assigns stable category slots', () => {
-    const cats = Array.from({ length: 10 }, (_, i) => ({ major: `c${i}`, minors: [], groupId: '' }));
-    expect(categorySlot('c0', cats)).toBe('1');
-    expect(categorySlot('c7', cats)).toBe('8');
-    expect(categorySlot('c8', cats)).toBe('x');
-    expect(categorySlot('未分類', cats)).toBe('x');
-    expect(categorySlot('nope', cats)).toBe('x');
+  it('assigns category colours by name', () => {
+    expect(categorySlot('食費')).toBe('1');
+    expect(categorySlot('健康・医療')).toBe('8');
+    expect(categorySlot('自動車')).toBe('x');
+    expect(categorySlot('未分類')).toBe('x');
   });
   it('computes shares', () => {
     const r = withShare([{ spent: 300 }, { spent: 100 }], 400);
     expect(r[0]).toMatchObject({ share: 0.75, rel: 1 });
+    expect(withShare([{ spent: -500 }, { spent: 500 }], 0)[0]).toMatchObject({ share: null, rel: 0 });
     expect(r[1].rel).toBeCloseTo(1 / 3);
     expect(withShare([], 0)).toEqual([]);
   });

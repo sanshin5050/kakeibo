@@ -1,5 +1,4 @@
 // View-only helpers (formatting, grouping, colour slots). No data rules live here.
-import type { CategoryMajor } from '../domain/types';
 
 export function shiftMonth(m: string, d: number): string {
   const idx = Number(m.slice(0, 4)) * 12 + (Number(m.slice(5, 7)) - 1) + d;
@@ -34,17 +33,20 @@ export function groupByDay<T extends { date: string }>(
   return out;
 }
 
-/** CSS slot for a category: 1..8 by position in the category list, 'x' (gray) for 未分類 or beyond 8. */
-export function categorySlot(major: string, categories: CategoryMajor[]): string {
-  if (major === '未分類') return 'x';
-  const i = categories.findIndex((c) => c.major === major);
-  return i < 0 || i >= 8 ? 'x' : String(i + 1);
+const SLOT_NAMES = ['食費', '日用品', '水道・光熱費', '通信費', '交通費', '趣味・娯楽', '住宅', '健康・医療'];
+
+/** CSS colour slot for a category. The colour follows the name (never its rank); anything else is gray ('x'). */
+export function categorySlot(major: string): string {
+  const i = SLOT_NAMES.indexOf(major);
+  return i < 0 ? 'x' : String(i + 1);
 }
 
 /** Rows with share (0..1 of total) and bar length (0..1 of the largest). */
-export function withShare<T extends { spent: number }>(rows: T[], total: number): (T & { share: number; rel: number })[] {
+export function withShare<T extends { spent: number }>(rows: T[], total: number): (T & { share: number | null; rel: number })[] {
   const max = Math.max(1, ...rows.map((r) => r.spent));
-  return rows.map((r) => ({ ...r, share: total > 0 ? r.spent / total : 0, rel: r.spent / max }));
+  return rows.map((r) => ({
+    ...r, share: total > 0 && r.spent > 0 ? r.spent / total : null, rel: Math.max(0, r.spent) / max,
+  }));
 }
 
 /** 100000 -> '10万', 75000 -> '7.5万', 3000 -> '3千' */

@@ -1,6 +1,5 @@
 import { useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import type { CategoryMajor } from '../../domain/types';
 import { categorySlot, dayLabel, groupByDay } from '../view';
 
 export function yen(n: number): string {
@@ -10,9 +9,10 @@ export function yen(n: number): string {
 export interface TxListItem { id: string; date: string; merchantRaw: string; amount: number; major: string; minor: string }
 
 /** Transactions grouped by day. Tapping a row opens its edit panel (`actions`). */
-export function TxList<T extends TxListItem & { excluded?: boolean }>({ items, categories, actions, detail }: {
+export function TxList<T extends TxListItem & { excluded?: boolean }>({ items, dayTotal, actions, detail }: {
   items: T[];
-  categories: CategoryMajor[];
+  /** Amount a row adds to its day total (0 for rows that are not spending). */
+  dayTotal: (t: T) => number;
   actions?: (t: T) => ComponentChildren;
   detail?: (t: T) => ComponentChildren;
 }) {
@@ -25,14 +25,14 @@ export function TxList<T extends TxListItem & { excluded?: boolean }>({ items, c
   };
   return (
     <div class="tx-groups">
-      {groupByDay(items, (t) => (t.amount < 0 ? -t.amount : 0)).map((g) => (
+      {groupByDay(items, dayTotal).map((g) => (
         <div key={g.date} class="tx-day">
           <h3 class="day-head"><span>{dayLabel(g.date)}</span><span class="num">{g.total > 0 ? yen(g.total) : ''}</span></h3>
           <ul class="tx-list">
             {g.items.map((t) => {
               const isOpen = open.has(t.id);
               return (
-                <li key={t.id} class={`tx cat-${categorySlot(t.major, categories)}${t.excluded ? ' excluded' : ''}`}>
+                <li key={t.id} class={`tx cat-${categorySlot(t.major)}${t.excluded ? ' excluded' : ''}`}>
                   <button type="button" class="tx-main" aria-expanded={actions ? isOpen : undefined}
                     onClick={() => actions && toggle(t.id)}>
                     <span class="dot" aria-hidden="true" />

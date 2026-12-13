@@ -112,19 +112,27 @@ export function Household({ me, personal, household, repos, now, onDone }: House
 
   const actions = (t: HouseholdTransaction) => t.excluded ? (
     <>
+      <div class="row">
       <span class="muted">家計から外した</span>
       <button type="button" disabled={busy} onClick={() => void mutate(t, { excluded: false },
         { household: personal.transactions.find((p) => p.id === t.id)?.kind === 'expense' })}>家計に戻す</button>
+      </div>
     </>
   ) : (
     <div class="edit">
-      <CategoryPicker categories={categories} disabled={busy} value={{ major: t.major, minor: t.minor }}
-        onChange={(v) => void mutate(t, { ...v, classifiedBy: 'manual' }, { ...v, classifiedBy: 'manual' },
-          { kind: 'category', keyword: t.merchant, ...v })} />
-      <select aria-label="支払者" value={t.payerId} disabled={busy}
-        onChange={(e) => void mutate(t, { payerId: (e.target as HTMLSelectElement).value }, { payerId: (e.target as HTMLSelectElement).value })}>
-        {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-      </select>
+      <div class="field">
+        <span class="field-label" aria-hidden="true">費目</span>
+        <CategoryPicker categories={categories} disabled={busy} value={{ major: t.major, minor: t.minor }}
+          onChange={(v) => void mutate(t, { ...v, classifiedBy: 'manual' }, { ...v, classifiedBy: 'manual' },
+            { kind: 'category', keyword: t.merchant, ...v })} />
+      </div>
+      <div class="field">
+        <span class="field-label" aria-hidden="true">支払者</span>
+        <select aria-label="支払者" value={t.payerId} disabled={busy}
+          onChange={(e) => void mutate(t, { payerId: (e.target as HTMLSelectElement).value }, { payerId: (e.target as HTMLSelectElement).value })}>
+          {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
+      </div>
       <button type="button" disabled={busy} onClick={() => void mutate(t, { excluded: true }, { household: false },
         { kind: 'exclude', keyword: t.merchant, major: t.major, minor: t.minor })}>家計から外す</button>
     </div>
@@ -139,18 +147,29 @@ export function Household({ me, personal, household, repos, now, onDone }: House
       setMajorFilter(majorFilter === major ? null : major);
     }
   };
+  // 未分類 rows stay reachable even when they net to 0 or less (e.g. only a refund).
+  const meterRows = useMemo(() => {
+    const un = transactions.filter((t) => t.month === month && !t.excluded && t.major === '未分類');
+    const rows: { major: string; spent: number; count?: number }[] = summary.byMajor.map((m) => (
+      m.major === '未分類' ? { ...m, count: un.length } : m));
+    if (un.length > 0 && !rows.some((m) => m.major === '未分類')) {
+      rows.push({ major: '未分類', spent: un.reduce((a, t) => a - t.amount, 0), count: un.length });
+    }
+    return rows;
+  }, [month, transactions, summary]);
   const clearFilter = () => { setOnlyUnclassified(false); setMajorFilter(null); };
   const activeFilter = onlyUnclassified ? '未分類' : majorFilter;
 
   return (
-    <section class="two-col">
+    <>
+      <MonthBar month={month} onChange={(m) => { setMonth(m); clearFilter(); }} />
+      {error !== null && <p role="alert">{error}</p>}
+      <section class="two-col">
       <div class="col-main">
-        <MonthBar month={month} onChange={(m) => { setMonth(m); clearFilter(); }} />
-        {error !== null && <p role="alert">{error}</p>}
         <div class="card summary">
           <div class="muted">今月の支出</div>
           <div class="big num">{yen(summary.total)}</div>
-          <div class="muted num">先月 {yen(prevTotal)}（{diffLabel(summary.total, prevTotal, yen)}）</div>
+          <div class="muted sub">先月 {yen(prevTotal)}（{diffLabel(summary.total, prevTotal, yen)}）</div>
         </div>
         <div class="card">
           <h2>予算</h2>
@@ -163,7 +182,7 @@ export function Household({ me, personal, household, repos, now, onDone }: House
         </div>
         <div class="card">
           <h2>費目別</h2>
-          <CategoryMeter rows={summary.byMajor} total={summary.total} categories={categories}
+          <CategoryMeter rows={meterRows} total={summary.total}
             active={activeFilter} onPick={pickMajor} />
         </div>
         <div class="card">
@@ -194,10 +213,11 @@ export function Household({ me, personal, household, repos, now, onDone }: House
             </div>
           </div>
         )}
-        <TxList items={items} categories={categories} actions={actions} detail={(t) => (
+        <TxList items={items} dayTotal={(t) => (t.excluded ? 0 : -t.amount)} actions={actions} detail={(t) => (
           <>{memberName(t.payerId)}{t.ownerId !== t.payerId ? `（${memberName(t.ownerId)}の明細）` : ''}</>
         )} />
       </div>
-    </section>
+      </section>
+    </>
   );
 }
