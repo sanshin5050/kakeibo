@@ -99,8 +99,9 @@ export function Personal({ me, personal, household, repos, now, onDone }: Person
   );
 
   return (
-    <section>
-      <div>
+    <section class="two-col">
+      <div class="col-main">
+      <div class="month-nav">
         <button type="button" onClick={() => setMonth(shiftMonth(month, -1))}>前の月</button>
         <strong>{month}</strong>
         <button type="button" onClick={() => setMonth(shiftMonth(month, 1))}>次の月</button>
@@ -119,10 +120,13 @@ export function Personal({ me, personal, household, repos, now, onDone }: Person
       </ul>
       <h2>過去12か月の収入・支出</h2>
       <TrendChart rows={trend} groups={TREND_GROUPS} label="過去12か月の収入・支出" />
+      </div>
+      <div class="col-side">
       <h2>明細</h2>
       <TxList items={items} actions={actions} detail={(t) => (
         <span>{KIND_LABEL[t.kind]}{t.kind === 'expense' && !t.household ? ' 家計外' : ''}</span>
       )} />
+      </div>
     </section>
   );
 }

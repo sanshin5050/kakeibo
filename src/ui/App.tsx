@@ -14,11 +14,11 @@ function Configured({ services }: { services: AppServices }) {
   const { phase } = state;
   const [tab, setTab] = useState<Tab>('家計');
   return (
-    <main>
-      <h1>家計簿</h1>
+    <main class="app">
+      <h1 class="app-title">家計簿</h1>
       {phase !== 'signedOut' && <ReconnectBanner auth={services.auth} />}
       {state.error !== null && (
-        <div role="alert">
+        <div role="alert" class="alert">
           <p>{state.error}</p>
           <button type="button" disabled={state.busy} onClick={() => void state.reload()}>再読み込み</button>
         </div>
@@ -29,8 +29,9 @@ function Configured({ services }: { services: AppServices }) {
       {phase === 'loading' && state.error === null && <p>読み込み中…</p>}
       {phase === 'onboarding' && <Onboarding state={state} />}
       {phase === 'ready' && state.me && state.household && state.personal && state.repos && (
-        <>
-          <p>{state.household.settings.householdName ?? ''} / {state.me.name}</p>
+        <div class="layout">
+          <div class="content">
+          <p class="who">{state.household.settings.householdName ?? ''} / {state.me.name}</p>
           {tab === '取り込み' ? (
             <Import
               me={state.me} personal={state.personal} household={state.household} repos={state.repos}
@@ -58,8 +59,9 @@ function Configured({ services }: { services: AppServices }) {
               now={services.now} onDone={state.reload}
             />
           )}
+          </div>
           <TabBar tab={tab} onChange={setTab} />
-        </>
+        </div>
       )}
     </main>
   );
@@ -68,8 +70,8 @@ function Configured({ services }: { services: AppServices }) {
 export function App({ services }: { services: AppServices | null }) {
   if (services === null) {
     return (
-      <main>
-        <h1>家計簿</h1>
+      <main class="app">
+        <h1 class="app-title">家計簿</h1>
         <p>VITE_GOOGLE_CLIENT_ID・VITE_GOOGLE_API_KEY・VITE_GOOGLE_APP_ID が設定されていません。.env に設定してください。</p>
       </main>
     );

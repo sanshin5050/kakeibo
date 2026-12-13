@@ -1,4 +1,5 @@
 import { render } from 'preact';
+import './ui/app.css';
 import { App } from './ui/App';
 import { createAppServices } from './ui/state';
 

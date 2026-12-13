@@ -9,7 +9,7 @@ export function ReconnectBanner({ auth }: { auth: Auth }) {
   }, [auth]);
   if (state !== 'expired') return null;
   return (
-    <div role="alert">
+    <div role="alert" class="reconnect">
       <span>Googleとの接続が切れました</span>
       <button type="button" onClick={() => auth.reconnect()}>続ける</button>
     </div>

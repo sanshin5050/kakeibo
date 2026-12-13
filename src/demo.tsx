@@ -1,0 +1,45 @@
+import { render } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
+import './ui/app.css';
+import { buildDemo, type DemoData } from './demoData';
+import { TabBar, type Tab } from './ui/components/TabBar';
+import { Household } from './ui/screens/Household';
+import { Import } from './ui/screens/Import';
+import { ManualEntry } from './ui/screens/ManualEntry';
+import { Personal } from './ui/screens/Personal';
+import { Settings } from './ui/screens/Settings';
+import type { HouseholdData, PersonalData } from './store/repo';
+
+// Demo page: the real screens over in-memory stores with fictional data. No sign-in, no Google calls.
+const now = () => new Date().toISOString();
+
+function Demo({ demo }: { demo: DemoData }) {
+  const { me, repos } = demo;
+  const [data, setData] = useState<{ personal: PersonalData; household: HouseholdData } | null>(null);
+  const [tab, setTab] = useState<Tab>('家計');
+  const reload = async () => {
+    setData({ personal: await repos.personal.load(), household: await repos.household.load() });
+  };
+  useEffect(() => { void reload(); }, []);
+  if (data === null) return <main class="app"><p>読み込み中…</p></main>;
+  const props = { me, personal: data.personal, household: data.household, repos, now, onDone: reload };
+  return (
+    <main class="app">
+      <span class="demo-badge">お試しデータ</span>
+      <h1 class="app-title">家計簿</h1>
+      <div class="layout">
+        <div class="content">
+          <p class="who">{data.household.settings.householdName ?? ''} / {me.name}</p>
+          {tab === '取り込み' ? <Import {...props} />
+            : tab === '家計' ? <Household {...props} />
+            : tab === '自分' ? <Personal {...props} />
+            : tab === '入力' ? <ManualEntry {...props} />
+            : <Settings {...props} share={async () => undefined} />}
+        </div>
+        <TabBar tab={tab} onChange={setTab} />
+      </div>
+    </main>
+  );
+}
+
+void buildDemo(now()).then((demo) => render(<Demo demo={demo} />, document.getElementById('app')!));

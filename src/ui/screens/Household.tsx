@@ -128,14 +128,15 @@ export function Household({ me, personal, household, repos, now, onDone }: House
   );
 
   return (
-    <section>
-      <div>
+    <section class="two-col">
+      <div class="col-main">
+      <div class="month-nav">
         <button type="button" onClick={() => setMonth(shiftMonth(month, -1))}>前の月</button>
         <strong>{month}</strong>
         <button type="button" onClick={() => setMonth(shiftMonth(month, 1))}>次の月</button>
       </div>
       {error !== null && <p role="alert">{error}</p>}
-      <p>支出合計 {yen(summary.total)}</p>
+      <p class="total money">支出合計 {yen(summary.total)}</p>
       <BudgetBars groups={groups} summaries={summary.groups} />
       {summary.crossPayments.map((c) => (
         <p key={`${c.payerGroupId}-${c.ownerGroupId}`}>
@@ -152,6 +153,8 @@ export function Household({ me, personal, household, repos, now, onDone }: House
       {onlyUnclassified && <button type="button" onClick={() => setOnlyUnclassified(false)}>すべて表示</button>}
       <h2>過去12か月の推移</h2>
       <TrendChart rows={trend} groups={groups} />
+      </div>
+      <div class="col-side">
       <h2>明細</h2>
       <label>
         <input type="checkbox" checked={showExcluded} onChange={(e) => setShowExcluded((e.target as HTMLInputElement).checked)} />
@@ -167,6 +170,7 @@ export function Household({ me, personal, household, repos, now, onDone }: House
       <TxList items={items} actions={actions} detail={(t) => (
         <span>{memberName(t.payerId)}{t.ownerId !== t.payerId ? `（${memberName(t.ownerId)}の明細）` : ''}</span>
       )} />
+      </div>
     </section>
   );
 }
