@@ -18,9 +18,11 @@ describe('normalizeMerchant', () => {
 });
 
 describe('DEFAULT_MAJORS', () => {
-  it('has 18 entries ending with 収入, 未分類', () => {
-    expect(DEFAULT_MAJORS).toHaveLength(18);
-    expect(DEFAULT_MAJORS.slice(-2)).toEqual(['収入', '未分類']);
-    expect(DEFAULT_MAJORS[0]).toBe('食費');
+  it('lists all 18 majors in order', () => {
+    expect(DEFAULT_MAJORS).toEqual([
+      '食費', '日用品', '趣味・娯楽', '交際費', '交通費', '衣服・美容',
+      '健康・医療', '自動車', '教養・教育', '特別な支出', '現金・カード',
+      '水道・光熱費', '通信費', '住宅', '税・社会保障', '保険', '収入', '未分類',
+    ]);
   });
 });
