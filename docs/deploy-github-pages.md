@@ -21,25 +21,14 @@
 
 Public にすると、**プログラム（コード）は誰でも見られるようになります**。ただし、家計のデータや秘密の鍵はコードに入っていません。家計のデータはあなたの Google ドライブにだけあります。
 
-また、`VITE_GOOGLE_*` の 3 つの値（クライアント ID・API キー・プロジェクト番号）は、公開されたサイトの中に含まれるため、見ようと思えば誰でも見られます。これは仕組み上避けられません。そのため Google Cloud 側で、使える場所（`https://sanshin5050.github.io` からだけ）を制限しています。パスワードのような秘密ではありません。
+また、`VITE_GOOGLE_*` の 3 つの値（クライアント ID・API キー・プロジェクト番号）は、公開されたサイトの中に含まれるため、見ようと思えば誰でも見られます。これは仕組み上避けられません。そのため Google Cloud 側で制限しています。API キーはファイルを選ぶ画面（ピッカー）にだけ使え、しかもこのサイトからだけ使えます。クライアント ID もこのサイトからだけ使えます。パスワードのような秘密ではありません。
 
-## 3. パソコンのコードを送る（push）
-
-アプリのフォルダでターミナルを開き、次を実行します。
-
-```
-git remote add origin https://github.com/sanshin5050/kakeibo.git
-git push -u origin main
-```
-
-初回はログインを求められます。案内に従ってください。`main` ブランチがまだ無い場合は、先に作業内容を `main` に取り込んでから実行します。
-
-## 4. Pages を有効にする
+## 3. Pages を有効にする
 
 1. リポジトリの Settings → Pages を開きます。
 2. 「Build and deployment」の Source を **GitHub Actions** にします。
 
-## 5. Variables を登録する
+## 4. Variables を登録する
 
 1. リポジトリの Settings → Secrets and variables → Actions を開きます。
 2. 「Variables」タブを選び、「New repository variable」で次の 3 つを登録します。名前は一字一句そのまま入力してください。
@@ -54,11 +43,22 @@ git push -u origin main
 
 登録を忘れたまま公開しようとすると、自動処理が「変数が未設定です」というエラーで止まります（設定の無いアプリが公開されるのを防ぐためです）。
 
+## 5. パソコンのコードを送る（push）
+
+アプリのフォルダでターミナルを開き、次を実行します。
+
+```
+git remote add origin https://github.com/sanshin5050/kakeibo.git
+git push -u origin main
+```
+
+初回はログインを求められます。案内に従ってください。`main` ブランチがまだ無い場合は、先に作業内容を `main` に取り込んでから実行します。
+
 ## 6. 公開されたか確認する
 
 1. リポジトリの「Actions」タブを開きます。
 2. 「Deploy to GitHub Pages」が実行されています。緑のチェックが付けば成功です（1〜3 分ほど）。
-3. 手順 3 の push の時点で自動処理が走ります。Variables を登録する前に走って失敗した場合は、Actions の失敗した実行を開き、「Re-run all jobs」を押します。
+3. 手順 5 の push の時点で自動処理が走ります。万一 Variables の登録前に走って失敗した場合は、Actions の失敗した実行を開き、「Re-run all jobs」を押します。
 4. 成功したら <https://sanshin5050.github.io/kakeibo/> を開き、アプリが表示されることを確認します。
 
 赤い×が付いたときは、実行をクリックして、エラーが出ている手順を確認してください。
