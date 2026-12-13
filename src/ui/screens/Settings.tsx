@@ -322,11 +322,19 @@ function BudgetSection({ month0, groups, categories, defaultGroupId, budgets, re
   const ownerOf = (c: CategoryMajor) => c.groupId || defaultGroupId;
   const groupKey = (id: string) => `g:${id}`;
   const majorKey = (m: string) => `m:${m}`;
-  // What this month's own rows say ('' = no row for the month).
+  // Budgets that still apply to a 大項目 which is no longer in the category list: listed so they can be set to 0.
+  const known = new Set(categories.map((c) => c.major));
+  const orphans = [...effectiveBudgets(budgets, month).majors.keys()].filter((m) => !known.has(m));
+  // What this month's own rows say ('' = no row). Duplicate rows of the same key are summed, like the 家計 screen does.
+  const own = (match: (b: Budget) => boolean) => {
+    const rs = budgets.filter((b) => b.month === month && match(b));
+    return rs.length === 0 ? '' : String(rs.reduce((a, b) => a + b.amount, 0));
+  };
   const fromBudgets = () => {
     const d: Record<string, string> = {};
-    for (const g of groups) d[groupKey(g.id)] = String(budgets.find((b) => b.month === month && b.major === '' && b.groupId === g.id)?.amount ?? '');
-    for (const c of budgeted) d[majorKey(c.major)] = String(budgets.find((b) => b.month === month && b.major === c.major)?.amount ?? '');
+    for (const g of groups) d[groupKey(g.id)] = own((b) => b.major === '' && b.groupId === g.id);
+    for (const c of budgeted) d[majorKey(c.major)] = own((b) => b.major === c.major);
+    for (const m of orphans) d[majorKey(m)] = own((b) => b.major === m);
     return d;
   };
   const [draft, setDraft] = useState<Record<string, string>>(fromBudgets);
@@ -352,6 +360,13 @@ function BudgetSection({ month0, groups, categories, defaultGroupId, budgets, re
       if (t === '') continue;
       if (!/^\d+$/.test(t)) { ctl.fail(`${c.major}の予算は0以上の整数で入力してください`); return; }
       rows.push({ month, groupId: ownerOf(c), amount: Number(t), major: c.major });
+    }
+    for (const m of orphans) {
+      const t = (draft[majorKey(m)] ?? '').trim();
+      if (t === '') continue;
+      if (!/^\d+$/.test(t)) { ctl.fail(`${m}の予算は0以上の整数で入力してください`); return; }
+      const groupId = budgets.filter((b) => b.major === m).sort((x, y) => (x.month < y.month ? 1 : -1))[0]?.groupId ?? defaultGroupId;
+      rows.push({ month, groupId, amount: Number(t), major: m });
     }
     void ctl.run(async () => {
       const fresh = (await repos.household.load()).budgets;
@@ -397,6 +412,19 @@ function BudgetSection({ month0, groups, categories, defaultGroupId, budgets, re
           </div>
         );
       })}
+      {orphans.length > 0 && (
+        <div class="budget-group">
+          <h4>削除された費目</h4>
+          <p class="meter-sub">費目の一覧にない費目の予算です。やめるときは 0 を入れてください。</p>
+          {orphans.map((m) => (
+            <label key={m}>{m}{' '}
+              <input type="number" min="0" step="1" aria-label={`${m}の予算`} value={draft[majorKey(m)] ?? ''}
+                placeholder={placeholder(carried.majors.get(m))} disabled={ctl.busy}
+                onInput={(e) => setDraft({ ...draft, [majorKey(m)]: val(e) })} />
+            </label>
+          ))}
+        </div>
+      )}
       <button type="button" class="primary" disabled={ctl.busy} onClick={save}>保存</button>
     </section>
   );

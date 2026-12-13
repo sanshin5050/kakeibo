@@ -19,6 +19,10 @@ export function CategoryMeter({ rows, total, active, onPick, empty = 'この月�
       {withShare(rows, total).map((r) => {
         const hasBudget = r.budget !== null && r.budget !== undefined && r.rate !== null && r.rate !== undefined;
         const over = hasBudget && (r.rate as number) > 1;
+        const pctOf = (x: number) => Math.max(0, Math.round(x * 100));
+        // Never negative (refunds), but a small positive amount still shows a sliver.
+        const frac = hasBudget ? Math.min(1, Math.max(0, r.rate as number)) : r.rel;
+        const barPct = frac > 0 ? Math.max(2, Math.round(frac * 100)) : 0;
         const inner = (
           <>
             <span class="meter-head">
@@ -32,13 +36,13 @@ export function CategoryMeter({ rows, total, active, onPick, empty = 'この月�
                   </>}
             </span>
             <span class={over ? 'thin over' : 'thin'} aria-hidden="true">
-              <span style={{ width: `${hasBudget ? Math.min(100, Math.round((r.rate as number) * 100)) : Math.round(r.rel * 100)}%` }} />
+              <span style={{ width: `${barPct}%` }} />
             </span>
             {hasBudget && (
               <span class="meter-sub">
                 {over
                   ? <span class="over-text">{`${yen(-(r.remaining as number))} 超過`}</span>
-                  : `残り ${yen(r.remaining as number)}・${Math.round((r.rate as number) * 100)}%`}
+                  : `残り ${yen(r.remaining as number)}・${pctOf(r.rate as number)}%`}
               </span>
             )}
           </>

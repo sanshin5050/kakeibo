@@ -139,6 +139,46 @@ describe('Settings', () => {
     expect((await household.load()).budgets).toContainEqual({ month: '2026-11', groupId: 'g_1', amount: 30000, major: '食費' });
   });
 
+  it('stops a category budget by saving 0', async () => {
+    const { household } = await setup({ budgets: [{ month: '2026-11', groupId: 'g_1', amount: 30000, major: '食費' }] });
+    const s = sec('予算');
+    input(s, '食費の予算', '0');
+    fireEvent.click(within(s).getByRole('button', { name: '保存' }));
+    await waitFor(async () => expect((await household.load()).budgets).toContainEqual(
+      { month: '2026-12', groupId: 'g_1', amount: 0, major: '食費' }));
+  });
+
+  it('saves a moved category under its current owner group', async () => {
+    const { household } = await setup({ budgets: [{ month: '2026-11', groupId: 'g_2', amount: 30000, major: '食費' }] });
+    const s = sec('予算');
+    input(s, '食費の予算', '40000');
+    fireEvent.click(within(s).getByRole('button', { name: '保存' }));
+    await waitFor(async () => expect((await household.load()).budgets).toContainEqual(
+      { month: '2026-12', groupId: 'g_1', amount: 40000, major: '食費' }));
+  });
+
+  it('shows the sum of duplicate rows for a month and saves one row', async () => {
+    const { household } = await setup({ budgets: [
+      { month: '2026-12', groupId: 'g_1', amount: 8000, major: '' }, { month: '2026-12', groupId: 'g_1', amount: 2000, major: '' },
+    ] });
+    const s = sec('予算');
+    expect((within(s).getByLabelText('夫の予算') as HTMLInputElement).value).toBe('10000');
+    fireEvent.click(within(s).getByRole('button', { name: '保存' }));
+    await waitFor(async () => expect((await household.load()).budgets).toEqual(
+      [{ month: '2026-12', groupId: 'g_1', amount: 10000, major: '' }]));
+  });
+
+  it('lists budgets of removed categories so they can be stopped', async () => {
+    const { household } = await setup({ budgets: [{ month: '2026-11', groupId: 'g_1', amount: 7000, major: '趣味' }] });
+    const s = sec('予算');
+    expect(within(s).getByText('削除された費目')).toBeTruthy();
+    input(s, '趣味の予算', '0');
+    fireEvent.click(within(s).getByRole('button', { name: '保存' }));
+    await waitFor(async () => expect((await household.load()).budgets).toContainEqual(
+      { month: '2026-12', groupId: 'g_1', amount: 0, major: '趣味' }));
+    await waitFor(() => expect(within(sec('予算')).queryByText('削除された費目')).toBeNull());
+  });
+
   it('shows the category total against the group budget and warns when over', async () => {
     await setup({ budgets: [{ month: '2026-12', groupId: 'g_1', amount: 10000, major: '' }] });
     const s = sec('予算');

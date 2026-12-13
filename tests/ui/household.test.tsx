@@ -91,6 +91,17 @@ describe('Household screen', () => {
     expect(screen.getByLabelText('日用品で絞り込み').textContent).toContain('¥800');
   });
 
+  it('a refund in a budgeted category never shows a negative bar or percentage', async () => {
+    await setup({
+      htxs: [htx('t1', { major: '食費', amount: 500 })],
+      extraBudgets: [{ month: '2026-12', groupId: 'g_1', amount: 60000, major: '食費' }],
+    });
+    const row = screen.getByLabelText('食費で絞り込み');
+    expect(row.textContent).toContain('残り ¥60,500・0%');
+    expect(row.textContent).not.toContain('-');
+    expect(row.querySelector('.thin > span')!.getAttribute('style')).toContain('width: 0%');
+  });
+
   it('switches month', async () => {
     await setup({ htxs: [htx('t1', { month: '2026-11', date: '2026-11-02', merchantRaw: '先月の店' })] });
     expect(screen.queryByText('先月の店')).toBeNull();

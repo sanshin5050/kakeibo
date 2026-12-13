@@ -7,6 +7,7 @@ import { toHousehold } from '../../store/sync';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { TrendChart } from '../components/TrendChart';
 import { CategoryMeter } from '../components/CategoryMeter';
+import { asOfLabel, latestBalance } from '../assets';
 import { Assets } from './Assets';
 import { MonthBar } from '../components/MonthBar';
 import { TxList, yen } from '../components/TxList';
@@ -46,12 +47,6 @@ export function Personal({ me, personal, household, repos, now, onDone, onImport
     for (const t of transactions) if (t.month === month && t.kind === 'expense') m.set(t.major, (m.get(t.major) ?? 0) - t.amount);
     return [...m].filter(([, v]) => v > 0).map(([major, spent]) => ({ major, spent })).sort((a, b) => b.spent - a.spent);
   }, [month, transactions]);
-
-  const latest = (accountId: string) => {
-    let best: { date: string; balance: number } | undefined;
-    for (const b of balances) if (b.accountId === accountId && (!best || b.date >= best.date)) best = b;
-    return best;
-  };
 
   const items = transactions
     .filter((t) => t.month === month)
@@ -144,12 +139,12 @@ export function Personal({ me, personal, household, repos, now, onDone, onImport
           <h2>口座</h2>
           <ul class="acct-list">
             {accounts.filter((a) => a.ownerId === me.id).map((a) => {
-              const b = latest(a.id);
+              const b = latestBalance(balances, a.id, '9999-12-31');
               return (
                 <li key={a.id} class="acct">
                   <span class="acct-name">{a.name}</span>
                   <span class="num">{b ? yen(b.balance) : '残高なし'}</span>
-                  {b && <span class="meter-sub acct-date">{b.date} 時点</span>}
+                  {b && <span class="meter-sub acct-date">{asOfLabel(b.date)}</span>}
                 </li>
               );
             })}

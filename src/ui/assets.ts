@@ -38,3 +38,8 @@ export function dateLabel(date: string): string {
 export function accountTypeLabel(type: Account['type']): string {
   return type === 'bank' ? '銀行' : type === 'card' ? 'カード' : type === 'cash' ? '現金' : 'その他';
 }
+
+/** 'YYYY-MM-DD' -> 'M月D日時点' */
+export function asOfLabel(date: string): string {
+  return `${Number(date.slice(5, 7))}月${Number(date.slice(8, 10))}日時点`;
+}

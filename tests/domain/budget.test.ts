@@ -23,6 +23,11 @@ describe('effectiveBudgets', () => {
     expect(effectiveBudgets(rows, '2026-12').groups.size).toBe(0);
     expect(effectiveBudgets(rows, '2027-01').groups.get('g1')).toBe(1000);
   });
+  it('sums duplicate rows of the same month and key', () => {
+    const e = effectiveBudgets([b('2026-11', 'g1', 8000), b('2026-11', 'g1', 2000), b('2026-11', 'g1', 300, '食費'), b('2026-11', 'g1', 200, '食費')], '2026-12');
+    expect(e.groups.get('g1')).toBe(10000);
+    expect(e.majors.get('食費')).toBe(500);
+  });
   it('group and major keys are independent, and majors ignore groupId', () => {
     const e = effectiveBudgets([b('2026-10', 'g1', 700, '食費'), b('2026-11', 'g2', 900, '食費'), b('2026-11', 'g1', 5000)], '2026-12');
     expect(e.majors.get('食費')).toBe(900);

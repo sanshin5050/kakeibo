@@ -28,16 +28,17 @@ function topRounded(x: number, y: number, w: number, h: number, r: number): stri
   return `M${x},${y + h}V${y + k}Q${x},${y} ${x + k},${y}H${x + w - k}Q${x + w},${y} ${x + w},${y + k}V${y + h}Z`;
 }
 
-export function TrendChart({ rows, groups, label, grouped = false, tones, monthSuffix = '' }: {
+export function TrendChart({ rows, groups, label, grouped = false, tones, titleOf }: {
   rows: TrendRow[]; groups: Group[]; label: (months: number) => string;
   /** Side-by-side bars per month instead of a stack. */
   grouped?: boolean;
   /** Fixed colour per series id ('good' | 'accent'); otherwise category slots 1..8 by series order. */
   tones?: Record<string, 'good' | 'accent'>;
-  /** Appended to the month in tooltips, e.g. '末' for month-end figures. */
-  monthSuffix?: string;
+  /** Tooltip heading for a month (default 「2026年12月」), e.g. 「2026年11月末」. */
+  titleOf?: (month: string) => string;
 }) {
   const months = useMonths();
+  const heading = (m: string) => (titleOf ? titleOf(m) : monthLabel(m));
   const shown = rows.slice(-months);
   const keys = groups.map((g) => g.id);
   for (const r of shown) for (const k of Object.keys(r.values)) if (!keys.includes(k)) keys.push(k);
@@ -70,14 +71,14 @@ export function TrendChart({ rows, groups, label, grouped = false, tones, monthS
           let y = yOf(0);
           return (
             <g key={r.month} class={isLast ? 'bar-g current' : 'bar-g'}>
-              {!grouped && <title>{`${monthLabel(r.month)}${monthSuffix} ${yen(totals[i])}`}</title>}
+              {!grouped && <title>{(Object.keys(r.values).length === 0 ? `${monthLabel(r.month)} データなし` : `${heading(r.month)} ${yen(totals[i])}`)}</title>}
               {grouped && keys.map((k, j) => {
                 const v = Math.max(0, r.values[k] ?? 0);
                 const h = (v / top) * plotH;
                 if (v === 0) return null;
                 return (
                   <path key={k} class={`seg ${colorClass(k)}`} d={topRounded(x + j * (barW + 2), yOf(0) - h, barW, h, 3)}>
-                    <title>{`${monthLabel(r.month)}${monthSuffix} ${nameOf.get(k) ?? k} ${yen(v)}`}</title>
+                    <title>{`${heading(r.month)} ${nameOf.get(k) ?? k} ${yen(v)}`}</title>
                   </path>
                 );
               })}

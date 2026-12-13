@@ -268,3 +268,12 @@ table.stack { width: 100%; }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; }
 @media (min-width: 768px) { .seg { max-width: 360px; } }
 .empty-state { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+
+/* assets: phone order = summary, 推移, 口座, 注記; PC = narrow column (summary, 口座, 注記) + wide column (推移) */
+.assets { display: flex; flex-direction: column; }
+.assets .col-main, .assets .col-side { display: contents; }
+.assets .a-sum { order: 1; } .assets .a-trend { order: 2; } .assets .a-acct { order: 3; } .assets .a-note { order: 4; }
+@media (min-width: 1024px) {
+  .assets { display: grid; }
+  .assets .col-main, .assets .col-side { display: block; }
+}

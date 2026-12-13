@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Personal } from '../../src/ui/screens/Personal';
 import { MemoryTableStore } from '../../src/store/memoryStore';
 import { ensureSchema } from '../../src/store/ensureSchema';
@@ -25,7 +25,10 @@ const acct = (id: string, name: string): Account => ({
   id, name, type: 'bank', ownerId: 'm_1', definitionId: '', primaryHolderId: 'm_1', cutoverDate: '', mfAliases: [],
 });
 
-async function setup(opts: { ptxs: Transaction[]; htxs?: HouseholdTransaction[] }) {
+async function setup(opts: {
+  ptxs: Transaction[]; htxs?: HouseholdTransaction[]; balances?: { accountId: string; date: string; balance: number }[];
+  onImport?: () => void;
+}) {
   const pStore = new MemoryTableStore();
   const hStore = new MemoryTableStore();
   await ensureSchema(pStore, PERSONAL_SHEETS);
@@ -39,7 +42,7 @@ async function setup(opts: { ptxs: Transaction[]; htxs?: HouseholdTransaction[] 
     { major: '未分類', minors: [], groupId: '' },
   ]);
   await personal.saveAccounts([acct('a_1', '銀行A'), acct('a_2', '銀行B')]);
-  await personal.addBalances([
+  await personal.addBalances(opts.balances ?? [
     { accountId: 'a_1', date: '2026-11-30', balance: 100 },
     { accountId: 'a_1', date: '2026-12-10', balance: 5000 },
   ]);
@@ -53,6 +56,7 @@ async function setup(opts: { ptxs: Transaction[]; htxs?: HouseholdTransaction[] 
         me={me} personal={d.p} household={d.h} repos={{ personal, household }}
         now={() => '2026-12-13T00:00:00.000Z'}
         onDone={async () => { setD({ p: await personal.load(), h: await household.load() }); }}
+        onImport={opts.onImport}
       />
     );
   }
@@ -61,6 +65,38 @@ async function setup(opts: { ptxs: Transaction[]; htxs?: HouseholdTransaction[] 
 }
 
 describe('Personal screen', () => {
+  const openAssets = () => fireEvent.click(screen.getByRole('button', { name: '資産管理' }));
+  const titles = () => [...document.querySelectorAll('title')].map((e) => e.textContent);
+
+  it('assets empty state points to import', async () => {
+    const onImport = vi.fn();
+    await setup({ ptxs: [], balances: [], onImport });
+    openAssets();
+    expect(screen.getByText('銀行のCSVを取り込むと、残高と資産の推移がここに出ます')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '取り込みへ' }));
+    expect(onImport).toHaveBeenCalledTimes(1);
+  });
+
+  it('assets chart: gap months say データなし, past months end-of-month, current month as-of', async () => {
+    await setup({ ptxs: [] });
+    openAssets();
+    expect(titles()).toContain('2026年1月 データなし');
+    expect(titles()).toContain('2026年11月末 ¥100');
+    expect(titles()).toContain('2026年12月10日時点 ¥5,000');
+  });
+
+  it('assets diff compares only accounts that had a balance last month-end, and notes new accounts', async () => {
+    await setup({ ptxs: [], balances: [
+      { accountId: 'a_1', date: '2026-11-30', balance: 100 },
+      { accountId: 'a_1', date: '2026-12-10', balance: 600 },
+      { accountId: 'a_2', date: '2026-12-05', balance: 3000 },
+    ] });
+    openAssets();
+    expect(screen.getByText('¥3,600')).toBeTruthy();
+    expect(screen.getByText('先月末から +¥500')).toBeTruthy();
+    expect(screen.getByText('新しい口座 ¥3,000 を含まない')).toBeTruthy();
+  });
+
   it('switches between spending and assets views', async () => {
     await setup({ ptxs: [ptx('t1', { amount: -700 })] });
     expect(screen.queryByText('総資産')).toBeNull();
@@ -125,7 +161,7 @@ describe('Personal screen', () => {
     expect(within(stat('収支')).getByText('+¥8,000')).toBeTruthy();
     expect(document.body.textContent).toContain('家計分 ¥700 ・ 個人分 ¥300');
     expect(screen.getByText('銀行A').parentElement!.textContent).toContain('¥5,000');
-    expect(screen.getByText('2026-12-10 時点')).toBeTruthy();
+    expect(screen.getByText('12月10日時点')).toBeTruthy();
     expect(screen.getByText('銀行B').parentElement!.textContent).toContain('残高なし');
     expect(within(screen.getByRole('img', { name: '過去12か月の収入・支出' }).parentElement!).getByText('収入')).toBeTruthy();
   });
