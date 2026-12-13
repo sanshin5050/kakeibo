@@ -35,9 +35,11 @@ export function createAuth(opts: {
     for (const fn of [...listeners]) fn(next);
   };
 
+  let granted = false; // consent is only needed for the first grant in a session
   const client = opts.makeTokenClient((resp) => {
     if (resp.error || !resp.access_token) return; // popup closed etc.: keep current state
     accessToken = resp.access_token;
+    granted = true;
     expiresAt = opts.now() + (resp.expires_in ?? 0) * 1000 - EXPIRY_MARGIN_MS;
     setState('active');
   });
@@ -54,7 +56,7 @@ export function createAuth(opts: {
       listeners.add(fn);
       return () => { listeners.delete(fn); };
     },
-    signIn: () => client.requestAccessToken({ prompt: 'consent' }),
+    signIn: () => client.requestAccessToken({ prompt: granted ? '' : 'consent' }),
     reconnect: () => client.requestAccessToken({ prompt: '' }),
     token() {
       if (state === 'active' && opts.now() >= expiresAt) markExpired();

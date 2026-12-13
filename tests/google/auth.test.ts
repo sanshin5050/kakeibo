@@ -36,6 +36,17 @@ describe('auth', () => {
     expect(prompts).toEqual(['consent', '']);
   });
 
+  it('asks for consent only until the first grant in a session', () => {
+    const { auth, prompts, respond } = setup();
+    auth.signIn();
+    respond({ error: 'popup_closed' }); // nothing granted yet
+    auth.signIn();
+    respond({ access_token: 't1', expires_in: 3600 });
+    auth.signIn();
+    auth.reconnect();
+    expect(prompts).toEqual(['consent', 'consent', '', '']);
+  });
+
   it('expires after expires_in minus 60s', () => {
     const { auth, respond, advance } = setup();
     const seen: string[] = [];
