@@ -16,7 +16,8 @@ const cash: Account = {
   id: 'a_cash', name: '現金', type: 'cash', ownerId: 'm_1', definitionId: '', primaryHolderId: 'm_1', cutoverDate: '', mfAliases: [],
 };
 
-async function setup(opts: { withCash?: boolean; rules?: Rule[] } = {}) {
+async function setup(opts: { withCash?: boolean; rules?: Rule[]; failHouseholdOnce?: boolean; reloadFails?: boolean } = {}) {
+  const flags = { reloadFails: opts.reloadFails ?? false };
   const pStore = new MemoryTableStore();
   const hStore = new MemoryTableStore();
   await ensureSchema(pStore, PERSONAL_SHEETS);
@@ -31,6 +32,14 @@ async function setup(opts: { withCash?: boolean; rules?: Rule[] } = {}) {
   ]);
   if (opts.rules) await household.saveRules(opts.rules);
   if (opts.withCash !== false) await personal.saveAccounts([cash]);
+  if (opts.failHouseholdOnce) {
+    const orig = household.addTransactions.bind(household);
+    let failed = false;
+    household.addTransactions = async (t) => {
+      if (!failed) { failed = true; throw new Error('boom'); }
+      return orig(t);
+    };
+  }
   const init = { p: await personal.load(), h: await household.load() };
   let doneCount = 0;
   function Harness() {
@@ -39,12 +48,12 @@ async function setup(opts: { withCash?: boolean; rules?: Rule[] } = {}) {
       <ManualEntry
         me={me} personal={d.p} household={d.h} repos={{ personal, household }}
         now={() => '2026-12-13T00:00:00.000Z'}
-        onDone={async () => { doneCount++; setD({ p: await personal.load(), h: await household.load() }); }}
+        onDone={async () => { doneCount++; if (flags.reloadFails) return; setD({ p: await personal.load(), h: await household.load() }); }}
       />
     );
   }
   render(<Harness />);
-  return { personal, household, done: () => doneCount };
+  return { personal, household, done: () => doneCount, flags };
 }
 
 const fill = (amount: string, merchant: string) => {
@@ -161,5 +170,22 @@ describe('ManualEntry defaults and exclusion', () => {
     fireEvent.click(screen.getByText('登録'));
     await waitFor(async () => expect((await household.load()).transactions.length).toBe(1));
     expect((await household.load()).transactions[0].excluded).toBe(true);
+  });
+
+  it('after a failed write the 登録 button stays disabled until a reload succeeds (no duplicate ids)', async () => {
+    const t = await setup({ failHouseholdOnce: true, reloadFails: true });
+    fill('1200', 'パン屋');
+    fireEvent.click(screen.getByText('登録'));
+    await screen.findByText('再読み込みしてからやり直してください');
+    expect((screen.getByRole('button', { name: '登録' }) as HTMLButtonElement).disabled).toBe(true);
+    t.flags.reloadFails = false;
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
+    await waitFor(() => expect(screen.queryByText('再読み込みしてからやり直してください')).toBeNull());
+    expect((screen.getByRole('button', { name: '登録' }) as HTMLButtonElement).disabled).toBe(false);
+    fill('300', 'ガム');
+    fireEvent.click(screen.getByText('登録'));
+    await waitFor(async () => expect((await t.personal.load()).transactions).toHaveLength(2));
+    const ids = (await t.personal.load()).transactions.map((x) => x.id);
+    expect(new Set(ids).size).toBe(2);
   });
 });

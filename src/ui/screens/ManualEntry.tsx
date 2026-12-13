@@ -1,11 +1,12 @@
 import { localDate } from '../../domain/time';
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { Account, Member, Transaction } from '../../domain/types';
 import { classify } from '../../domain/classify';
 import { newId } from '../../domain/ids';
 import { normalizeMerchant } from '../../domain/normalize';
 import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '../../store/repo';
 import { toHousehold } from '../../store/sync';
+import { StaleNotice } from '../components/StaleNotice';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { randomId } from '../../domain/ids';
 
@@ -32,6 +33,9 @@ export function ManualEntry({ me, personal, household, repos, now, onDone }: Man
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Set after a failed write: the props may be stale, so writing again could mint duplicate ids.
+  const [stale, setStale] = useState(false);
+  useEffect(() => { setStale(false); }, [personal, household]); // fresh data arrived
 
   const myAccounts = personal.accounts.filter((a) => a.ownerId === me.id);
   const cash = myAccounts.find((a) => a.name === '現金' && a.type === 'cash');
@@ -86,6 +90,7 @@ export function ManualEntry({ me, personal, household, repos, now, onDone }: Man
       await onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      setStale(true);
     } finally {
       setBusy(false);
     }
@@ -96,6 +101,7 @@ export function ManualEntry({ me, personal, household, repos, now, onDone }: Man
       <h2>手入力</h2>
       {error !== null && <p role="alert">{error}</p>}
       {saved && <p role="status">登録しました</p>}
+      {stale && <StaleNotice onReload={onDone} />}
       <label>利用日 <input type="date" value={date} disabled={busy}
         onInput={(e) => setDate((e.target as HTMLInputElement).value)} /></label>
       <label>金額 <input type="text" inputMode="numeric" value={amount} disabled={busy}
@@ -121,7 +127,7 @@ export function ManualEntry({ me, personal, household, repos, now, onDone }: Man
       )}
       <label>メモ <input type="text" value={memo} disabled={busy}
         onInput={(e) => setMemo((e.target as HTMLInputElement).value)} /></label>
-      <button type="button" disabled={busy} onClick={() => void save()}>登録</button>
+      <button type="button" disabled={busy || stale} onClick={() => void save()}>登録</button>
     </section>
   );
 }

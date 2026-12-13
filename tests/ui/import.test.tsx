@@ -26,7 +26,8 @@ const MF_CSV = '"計算対象","日付","内容","金額（円）","保有金融
   + '"1","2026/12/03","ローソン","-1280","テスト楽天カード","食費","コンビニ","","0","id-001"\n'
   + '"1","2026/12/25","給与","250000","テスト銀行","収入","給与","","0","id-004"\n';
 
-async function setup(opts: { accounts?: Account[]; slow?: boolean; failHouseholdOnce?: boolean } = {}) {
+async function setup(opts: { accounts?: Account[]; slow?: boolean; failHouseholdOnce?: boolean; reloadFails?: boolean } = {}) {
+  const flags = { reloadFails: opts.reloadFails ?? false };
   const pStore = new MemoryTableStore();
   const hStore = new MemoryTableStore();
   await ensureSchema(pStore, PERSONAL_SHEETS);
@@ -59,7 +60,7 @@ async function setup(opts: { accounts?: Account[]; slow?: boolean; failHousehold
       <Import
         me={me} personal={d.p} household={d.h} repos={{ personal, household }}
         now={() => '2026-12-13T00:00:00.000Z'}
-        onDone={async () => { onDone(); setD({ p: await personal.load(), h: await household.load() }); }}
+        onDone={async () => { onDone(); if (flags.reloadFails) return; setD({ p: await personal.load(), h: await household.load() }); }}
       />
     );
   }
@@ -70,7 +71,7 @@ async function setup(opts: { accounts?: Account[]; slow?: boolean; failHousehold
     Object.defineProperty(input, 'files', { value: [file], configurable: true });
     fireEvent.change(input);
   };
-  return { personal, household, pick, onDone, release: () => release() };
+  return { personal, household, pick, onDone, release: () => release(), flags };
 }
 
 describe('Import screen', () => {
@@ -210,5 +211,20 @@ describe('Import screen', () => {
     t.pick('mf2.csv', MF_ONE);
     await waitFor(() => expect(screen.getByText('重複').nextSibling?.textContent).toBe('1件'));
     expect((screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('after a failed write whose reload also fails, import stays disabled until a reload succeeds', async () => {
+    const t = await setup({ failHouseholdOnce: true, reloadFails: true });
+    t.pick('a.csv', CARD_CSV);
+    await screen.findByText('追加');
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await screen.findByText('再読み込みしてからやり直してください');
+    expect((screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement).disabled).toBe(true);
+    t.flags.reloadFails = false;
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
+    await waitFor(() => expect(screen.queryByText('再読み込みしてからやり直してください')).toBeNull());
+    expect(t.onDone).toHaveBeenCalledTimes(2);
+    expect((await t.personal.load()).transactions).toHaveLength(3);
+    await waitFor(() => expect(screen.getByText('追加').nextSibling?.textContent).toBe('0件'));
   });
 });

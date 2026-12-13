@@ -13,6 +13,7 @@ import { randomId } from '../../domain/ids';
 import { MfMapping, NEW_ACCOUNT, TypeSelect } from '../components/MfMapping';
 import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '../../store/repo';
 import { pushToHousehold } from '../../store/sync';
+import { StaleNotice } from '../components/StaleNotice';
 import { MappingBuilder } from './MappingBuilder';
 
 export interface ImportProps {
@@ -73,6 +74,8 @@ export function Import(props: ImportProps) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  // Set after a failed write: the props may be stale, so writing again could mint duplicate ids.
+  const [stale, setStale] = useState(false);
   const [building, setBuilding] = useState(false);
   const [accounts, setAccounts] = useState<Account[]>(personal.accounts);
   const [defId, setDefId] = useState('');
@@ -83,6 +86,7 @@ export function Import(props: ImportProps) {
   const newIds = useRef<Record<string, string>>({});
 
   useEffect(() => { setAccounts(personal.accounts); }, [personal.accounts]);
+  useEffect(() => { setStale(false); }, [personal, household]); // fresh data arrived
 
   const definitions = useMemo(() => [...BUILTIN_DEFINITIONS, ...personal.definitions], [personal.definitions]);
   const definitionsRef = useRef(definitions);
@@ -211,6 +215,7 @@ export function Import(props: ImportProps) {
       await props.onDone();
     } catch (e) {
       setError(`取り込みに失敗しました: ${e instanceof Error ? e.message : String(e)}`);
+      setStale(true);
       // Some writes may have happened: reload so the next 取り込む plans against fresh data.
       if (wrote) await props.onDone().catch(() => undefined);
     } finally {
@@ -237,7 +242,7 @@ export function Import(props: ImportProps) {
     setQueue(files);
   };
 
-  const canImport = !running && result !== null
+  const canImport = !running && !stale && result !== null
     && (result.plan.toAdd.length + result.plan.removeIds.length > 0 || result.accountsChanged);
 
   return (
@@ -249,6 +254,7 @@ export function Import(props: ImportProps) {
       </label>
       {error !== null && <p role="alert">{error}</p>}
       {message !== null && <p role="status">{message}</p>}
+      {stale && <StaleNotice onReload={props.onDone} />}
       {queue.length > 1 && <p>残り {queue.length - 1} ファイル</p>}
       {loaded && (
         <div>
