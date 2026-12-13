@@ -11,6 +11,7 @@ import { planImport, type ImportPlan } from '../../import/plan';
 import { MfMapping, NEW_ACCOUNT, TypeSelect } from '../components/MfMapping';
 import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '../../store/repo';
 import { pushToHousehold } from '../../store/sync';
+import { MappingBuilder } from './MappingBuilder';
 
 export interface ImportProps {
   me: Member;
@@ -19,7 +20,6 @@ export interface ImportProps {
   repos: { personal: PersonalRepo; household: HouseholdRepo };
   now: () => string;
   onDone: () => Promise<void>;
-  onNeedMapping?: (rows: string[][]) => void;
 }
 
 function newAccountId(): string {
@@ -76,6 +76,7 @@ export function Import(props: ImportProps) {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [building, setBuilding] = useState(false);
   const [accounts, setAccounts] = useState<Account[]>(personal.accounts);
   const [defId, setDefId] = useState('');
   const [accountId, setAccountId] = useState('');
@@ -93,6 +94,7 @@ export function Import(props: ImportProps) {
 
   useEffect(() => {
     setLoaded(null);
+    setBuilding(false);
     setDefId('');
     setAccountId('');
     setMapping({});
@@ -173,6 +175,17 @@ export function Import(props: ImportProps) {
   }, [loaded, def, parsed, isMf, accountId, defAccounts, myAccounts, accounts, mapping, drafts, fromMonth,
     personal.transactions, household.rules, household.transactions, me.id]);
 
+  const saveDefinition = async (d: ImportDefinition) => {
+    try {
+      await repos.personal.saveDefinitions([...personal.definitions, d]);
+      await props.onDone();
+      setBuilding(false);
+      setDefId(d.id);
+    } catch (e) {
+      setError(`形式を保存できませんでした: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+
   const finishFile = () => { setQueue((q) => q.slice(1)); };
 
   const commit = async () => {
@@ -243,16 +256,18 @@ export function Import(props: ImportProps) {
       {loaded && (
         <div>
           <h3>{loaded.fileName}</h3>
-          {!def && (
+          {!def && building && (
+            <MappingBuilder rows={loaded.rows} existing={personal.definitions}
+              onSaved={(d) => void saveDefinition(d)} onCancel={() => setBuilding(false)} />
+          )}
+          {!def && !building && (
             <div>
               <p>形式を判定できませんでした。</p>
               <select aria-label="取り込み形式" value={defId} onChange={(e) => setDefId((e.target as HTMLSelectElement).value)}>
                 <option value="">形式を選んでください</option>
                 {definitions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
-              {props.onNeedMapping && (
-                <button type="button" onClick={() => props.onNeedMapping?.(loaded.rows)}>列を自分で対応付ける</button>
-              )}
+              <button type="button" onClick={() => setBuilding(true)}>列を自分で対応付ける</button>
             </div>
           )}
           {def && <p>形式: {def.name}</p>}
