@@ -94,4 +94,25 @@ describe('googleFetch', () => {
     const { auth } = setup();
     await expect(googleFetch(auth, 'https://x/y')).rejects.toThrow('サインアウトされました');
   });
+
+  it('a late 401 for an old token does not cancel a fresh token', async () => {
+    let resolveB: (r: Response) => void = () => {};
+    const f = vi.fn()
+      .mockResolvedValueOnce(res(401))
+      .mockImplementationOnce(() => new Promise<Response>((r) => { resolveB = r; }))
+      .mockResolvedValue(res(200));
+    vi.stubGlobal('fetch', f);
+    const { auth, respond } = setup();
+    respond({ access_token: 'old', expires_in: 3600 });
+    const pA = googleFetch(auth, 'https://x/a');
+    const pB = googleFetch(auth, 'https://x/b');
+    await tick();
+    respond({ access_token: 'new', expires_in: 3600 });
+    expect((await pA).status).toBe(200);
+    resolveB(res(401));
+    expect((await pB).status).toBe(200);
+    expect(auth.state()).toBe('active');
+    expect(auth.token()).toBe('new');
+    expect(authHeader(f.mock.calls[3])).toBe('Bearer new');
+  });
 });
