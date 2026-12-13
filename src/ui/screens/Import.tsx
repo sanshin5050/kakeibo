@@ -34,10 +34,10 @@ function AddAccountForm({ def, me, members, onAdd }: {
   const [type, setType] = useState<AccountType>(def.accountType);
   const [holder, setHolder] = useState(me.id);
   return (
-    <div>
-      <p>この形式の口座がありません。</p>
+    <div class="stack-col callout">
+      <p>この形式の口座がありません。先に口座を追加してください。</p>
       <label>名前 <input value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} /></label>
-      <label>種類 <TypeSelect label="種類" value={type} onChange={setType} /></label>
+      <label>種類<TypeSelect label="種類" value={type} onChange={setType} /></label>
       {type === 'card' && (
         <label>本会員
           <select value={holder} onChange={(e) => setHolder((e.target as HTMLSelectElement).value)}>
@@ -45,7 +45,7 @@ function AddAccountForm({ def, me, members, onAdd }: {
           </select>
         </label>
       )}
-      <button type="button" disabled={name.trim() === ''} onClick={() => onAdd({
+      <button type="button" class="primary" disabled={name.trim() === ''} onClick={() => onAdd({
         id: randomId('a_'), name: name.trim(), type, ownerId: me.id, definitionId: def.id,
         primaryHolderId: type === 'card' ? holder : me.id, cutoverDate: '', mfAliases: [],
       })}>口座を追加</button>
@@ -267,14 +267,14 @@ export function Import(props: ImportProps) {
       {stale && <StaleNotice onReload={props.onDone} />}
       {queue.length > 1 && <p>残り {queue.length - 1} ファイル</p>}
       {loaded && (
-        <div>
+        <div class="stack-col">
           <h3>{loaded.fileName}</h3>
           {!def && building && (
             <MappingBuilder rows={loaded.rows} existing={personal.definitions}
               onSaved={(d) => void saveDefinition(d)} onCancel={() => setBuilding(false)} />
           )}
           {!def && !building && (
-            <div>
+            <div class="stack-col">
               <p>形式を判定できませんでした。</p>
               <select aria-label="取り込み形式" value={defId} onChange={(e) => setDefId((e.target as HTMLSelectElement).value)}>
                 <option value="">形式を選んでください</option>
@@ -306,10 +306,12 @@ export function Import(props: ImportProps) {
             />
           )}
           {result && <Preview plan={result.plan} />}
-          {def && (
-            <button type="button" class="primary" disabled={!canImport} onClick={() => void commit()}>取り込む</button>
-          )}
-          <button type="button" disabled={running} onClick={finishFile}>このファイルをやめる</button>
+          <div class="row">
+            {def && (
+              <button type="button" class="primary" disabled={!canImport} onClick={() => void commit()}>取り込む</button>
+            )}
+            <button type="button" disabled={running} onClick={finishFile}>このファイルをやめる</button>
+          </div>
         </div>
       )}
     </section>
