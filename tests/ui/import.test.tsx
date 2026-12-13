@@ -39,8 +39,9 @@ async function setup(opts: { accounts?: Account[]; slow?: boolean; failHousehold
   let release: () => void = () => {};
   if (opts.slow) {
     const orig = personal.addTransactions.bind(personal);
+    const gate = new Promise<void>((r) => { release = r; });
     personal.addTransactions = async (t) => {
-      await new Promise<void>((r) => { release = r; });
+      await gate;
       return orig(t);
     };
   }
@@ -54,8 +55,10 @@ async function setup(opts: { accounts?: Account[]; slow?: boolean; failHousehold
   }
   const init = { p: await personal.load(), h: await household.load() };
   const onDone = vi.fn();
+  let setDExt: (d: { p: PersonalData; h: HouseholdData }) => void = () => {};
   function Harness() {
     const [d, setD] = useState<{ p: PersonalData; h: HouseholdData }>(init);
+    setDExt = setD;
     return (
       <Import
         me={me} personal={d.p} household={d.h} repos={{ personal, household }}
@@ -71,7 +74,7 @@ async function setup(opts: { accounts?: Account[]; slow?: boolean; failHousehold
     Object.defineProperty(input, 'files', { value: [file], configurable: true });
     fireEvent.change(input);
   };
-  return { personal, household, pick, onDone, release: () => release(), flags };
+  return { personal, household, pick, onDone, release: () => release(), flags, reload: async () => { setDExt({ p: await personal.load(), h: await household.load() }); } };
 }
 
 describe('Import screen', () => {
@@ -226,5 +229,42 @@ describe('Import screen', () => {
     expect(t.onDone).toHaveBeenCalledTimes(2);
     expect((await t.personal.load()).transactions).toHaveLength(3);
     await waitFor(() => expect(screen.getByText('追加').nextSibling?.textContent).toBe('0件'));
+  });
+
+  it('saves the cutover date before the rows, so a failed row write keeps it', async () => {
+    const t = await setup();
+    const orig = t.personal.addTransactions.bind(t.personal);
+    let failed = false;
+    t.personal.addTransactions = async (rows) => {
+      if (!failed) { failed = true; throw new Error('boom'); }
+      return orig(rows);
+    };
+    t.pick('a.csv', CARD_CSV);
+    await screen.findByText('追加');
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await screen.findByRole('alert');
+    const p = await t.personal.load();
+    expect(p.transactions).toHaveLength(0);
+    expect(p.accounts[0].cutoverDate).toBe('2026-12-01');
+  });
+
+  it('a retry whose rows are all duplicates can still save a pending cutover date', async () => {
+    const t = await setup();
+    t.pick('a.csv', CARD_CSV);
+    await screen.findByText('追加');
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await waitFor(() => expect(t.onDone).toHaveBeenCalledTimes(1));
+    // Simulate a lost cutover: rows are there, the account has none.
+    await t.personal.saveAccounts([account]);
+    await t.reload();
+    t.pick('a.csv', CARD_CSV);
+    await waitFor(() => expect(screen.getByText('重複').nextSibling?.textContent).toBe('3件'));
+    expect(screen.getByText('追加').nextSibling?.textContent).toBe('0件');
+    const btn = screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement;
+    expect(btn.disabled).toBe(false);
+    fireEvent.click(btn);
+    await waitFor(() => expect(t.onDone).toHaveBeenCalledTimes(2));
+    expect((await t.personal.load()).accounts[0].cutoverDate).toBe('2026-12-01');
+    expect((await t.personal.load()).transactions).toHaveLength(3);
   });
 });

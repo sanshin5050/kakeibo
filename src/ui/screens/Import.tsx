@@ -197,15 +197,16 @@ export function Import(props: ImportProps) {
     try {
       const { plan } = result;
       wrote = true;
-      await repos.personal.addTransactions(plan.toAdd);
-      await repos.personal.deleteTransactions(plan.removeIds);
-      const mine = new Set(household.transactions.filter((h) => h.ownerId === me.id).map((h) => h.id));
-      await repos.household.deleteTransactions(plan.removeIds.filter((id) => mine.has(id)));
+      // The cutover date goes first: it only widens what a retry can dedupe, and must never be lost.
       const touched = new Map(result.accounts.map((a) => [a.id, a]));
       const nextAccounts = accounts.map((a) => touched.get(a.id) ?? a);
       for (const a of touched.values()) if (!nextAccounts.some((x) => x.id === a.id)) nextAccounts.push(a);
       await repos.personal.saveAccounts(nextAccounts);
       setAccounts(nextAccounts);
+      await repos.personal.addTransactions(plan.toAdd);
+      await repos.personal.deleteTransactions(plan.removeIds);
+      const mine = new Set(household.transactions.filter((h) => h.ownerId === me.id).map((h) => h.id));
+      await repos.household.deleteTransactions(plan.removeIds.filter((id) => mine.has(id)));
       await repos.household.addTransactions(pushToHousehold(plan.toAdd, household.transactions, me.id));
       await repos.personal.addImportLog({
         fileName: loaded.fileName, at: now(), added: plan.toAdd.length, duplicates: plan.duplicates,
@@ -243,7 +244,8 @@ export function Import(props: ImportProps) {
   };
 
   const canImport = !running && !stale && result !== null
-    && (result.plan.toAdd.length + result.plan.removeIds.length > 0 || result.accountsChanged);
+    && (result.plan.toAdd.length + result.plan.removeIds.length > 0 || result.accountsChanged
+      || result.plan.newCutoverDate !== null);
 
   return (
     <section onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); takeFiles(e.dataTransfer?.files); }}>

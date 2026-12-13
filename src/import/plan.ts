@@ -38,10 +38,11 @@ export function planImport(rows: ParsedRow[], skipped: number[], ctx: ImportCont
   }
   const cutover = account.cutoverDate || newCutoverDate || '';
 
-  const newCutover = newCutoverDate;
-  const removeIds = newCutover
+  // MF rows on or after the cutover are replaced by the account's own CSV. This also holds when the
+  // cutover was saved by an earlier attempt that failed before removing them.
+  const removeIds = !isMf && cutover
     ? existing
-        .filter((t) => t.source === MF_DEFINITION.id && t.accountId === account.id && t.date >= newCutover)
+        .filter((t) => t.source === MF_DEFINITION.id && t.accountId === account.id && t.date >= cutover)
         .map((t) => t.id)
     : [];
   const removed = new Set(removeIds);
