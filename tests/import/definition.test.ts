@@ -21,6 +21,43 @@ describe('parseDate', () => {
   });
 });
 
+describe('parseDate impossible dates', () => {
+  it('rejects 2026/2/31 and accepts leap day', () => {
+    expect(parseDate('2026/2/31')).toBeNull();
+    expect(parseDate('2026/4/31')).toBeNull();
+    expect(parseDate('2025/2/29')).toBeNull();
+    expect(parseDate('2024/2/29')).toBe('2024-02-29');
+  });
+});
+
+describe('applyDefinition hardening', () => {
+  const header = ['日付', '利用先', '金額'];
+  it('reads full-width digits, comma and minus', () => {
+    const r = applyDefinition([header, ['2026/12/1', 'A', '１，２８０'], ['2026/12/2', 'B', '－500']], base);
+    expect(r.rows.map((x) => x.amount)).toEqual([-1280, 500]);
+  });
+  it('skips non-integer amounts', () => {
+    const r = applyDefinition([header, ['2026/12/1', 'A', '12.5']], base);
+    expect(r.rows).toEqual([]);
+    expect(r.skipped).toEqual([2]);
+  });
+  it('never produces -0', () => {
+    const r = applyDefinition([header, ['2026/12/1', 'A', '0']], base);
+    expect(Object.is(r.rows[0].amount, -0)).toBe(false);
+    expect(r.rows[0].amount).toBe(0);
+  });
+  it('empty kindRule contains never matches', () => {
+    const def = { ...base, kindRules: [{ contains: '', kind: 'transfer' as const }] };
+    const r = applyDefinition([header, ['2026/12/1', 'A', '100']], def);
+    expect(r.rows[0].kind).toBe('expense');
+  });
+  it('valid date with empty amount is skipped', () => {
+    const r = applyDefinition([header, ['2026/12/1', 'A', '']], base);
+    expect(r.rows).toEqual([]);
+    expect(r.skipped).toEqual([2]);
+  });
+});
+
 describe('applyDefinition', () => {
   const header = ['日付', '利用先', '金額'];
   it('amount column expense-positive', () => {

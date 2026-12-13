@@ -7,15 +7,18 @@ export function parseDate(s: string): string | null {
   const m = /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})$/.exec(t) ?? /^(\d{4})(\d{2})(\d{2})$/.exec(t) ?? /^(\d{4})年(\d{1,2})月(\d{1,2})日$/.exec(t);
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  if (mo < 1 || mo > 12 || d < 1) return null;
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  if (d > days) return null;
   const p = (n: number) => String(n).padStart(2, '0');
   return `${y}-${p(mo)}-${p(d)}`;
 }
 
 function parseAmount(s: string): number | null {
-  const t = s.replace(/[,円¥￥\s]/g, '');
-  if (t === '' || !/^[-+]?\d+(\.\d+)?$/.test(t)) return null;
-  return Number(t);
+  const t = s.normalize('NFKC').replace(/[−ー]/g, '-').replace(/[,円¥\s]/g, '');
+  if (!/^[-+]?\d+$/.test(t)) return null;
+  return Number(t) || 0;
 }
 
 export function applyDefinition(
@@ -47,11 +50,14 @@ export function applyDefinition(
     let amount: number | null = null;
     if (idx.amount >= 0) {
       const v = parseAmount(cell(r, idx.amount));
-      if (v !== null) amount = def.amountSign === 'expense-positive' ? -v : v;
+      if (v !== null) amount = (def.amountSign === 'expense-positive' ? -v : v) || 0;
     } else {
-      const o = parseAmount(cell(r, idx.outflow));
-      const n = parseAmount(cell(r, idx.inflow));
-      if (o !== null || n !== null) amount = (n ?? 0) - (o ?? 0);
+      const oRaw = cell(r, idx.outflow);
+      const nRaw = cell(r, idx.inflow);
+      const o = parseAmount(oRaw);
+      const n = parseAmount(nRaw);
+      const bad = (raw: string, v: number | null) => raw !== '' && v === null;
+      if ((o !== null || n !== null) && !bad(oRaw, o) && !bad(nRaw, n)) amount = (n ?? 0) - (o ?? 0) || 0;
     }
     if (date === null || amount === null) {
       out.skipped.push(rowNumber);
@@ -64,7 +70,7 @@ export function applyDefinition(
     if (cell(r, idx.transferFlag) === '1') kind = 'transfer';
     if (!kind) {
       const m = normalizeMerchant(merchantRaw);
-      kind = def.kindRules.find((k) => m.includes(normalizeMerchant(k.contains)))?.kind;
+      kind = def.kindRules.find((k) => k.contains !== '' && m.includes(normalizeMerchant(k.contains)))?.kind;
     }
     if (!kind && amount > 0 && major === '収入') kind = 'income';
     if (!kind && amount < 0) kind = 'expense';
