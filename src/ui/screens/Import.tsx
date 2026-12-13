@@ -179,6 +179,7 @@ export function Import(props: ImportProps) {
     personal.transactions, household.rules, household.transactions, me.id]);
 
   const saveDefinition = async (d: ImportDefinition) => {
+    if (stale) return; // the definitions list is out of date; saving would drop earlier ones
     try {
       await repos.personal.saveDefinitions([...personal.definitions, d]);
       // Saved; if the reload fails the next save would overwrite this one with a stale list.
@@ -279,7 +280,7 @@ export function Import(props: ImportProps) {
                 <option value="">形式を選んでください</option>
                 {definitions.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
-              <button type="button" onClick={() => setBuilding(true)}>列を自分で対応付ける</button>
+              <button type="button" disabled={stale} onClick={() => setBuilding(true)}>列を自分で対応付ける</button>
             </div>
           )}
           {def && <p>形式: {def.name}</p>}

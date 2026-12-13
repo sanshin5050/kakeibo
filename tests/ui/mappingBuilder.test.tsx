@@ -126,6 +126,7 @@ describe('Import with mapping', () => {
     await ensureSchema(hStore, HOUSEHOLD_SHEETS);
     const personal = new PersonalRepo(pStore);
     const household = new HouseholdRepo(hStore);
+    const save = vi.spyOn(personal, 'saveDefinitions');
     const init = { p: await personal.load(), h: await household.load() };
     function Harness() {
       const [d] = useState<{ p: PersonalData; h: HouseholdData }>(init);
@@ -147,5 +148,8 @@ describe('Import with mapping', () => {
     fireEvent.input(screen.getByLabelText('名前'), { target: { value: '自作カード' } });
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
     await screen.findByText('再読み込みしてからやり直してください');
+    // The definitions list is stale now: a second save must not be possible (it would drop the first one).
+    expect((screen.getByRole('button', { name: '列を自分で対応付ける' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
   });
 });
