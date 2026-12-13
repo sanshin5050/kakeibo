@@ -21,7 +21,14 @@ describe('toHousehold', () => {
     const h = toHousehold(tx({ id: 'x' }), 'm1', 'm2');
     expect(h).not.toHaveProperty('kind');
     expect(h).not.toHaveProperty('household');
-    expect(h).toMatchObject({ id: 'x', ownerId: 'm1', registeredBy: 'm2', excluded: false, amount: -1000 });
+    expect(h).toEqual({
+      id: 'x', date: '2026-12-01', month: '2026-12', amount: -1000,
+      accountId: 'a1', payerId: 'm1', merchantRaw: 'ストア', merchant: 'ストア',
+      major: '食費', minor: '食料品',
+      status: 'confirmed', classifiedBy: 'rule', source: 'csv', sourceRef: 'r1',
+      dedupKey: 'k1', memo: '', updatedAt: '2026-12-01T00:00:00Z',
+      ownerId: 'm1', registeredBy: 'm2', excluded: false,
+    });
   });
 });
 
@@ -74,8 +81,8 @@ describe('rule 3: proxy entries pulled in', () => {
     const h = htx({ id: 'p1', registeredBy: 'm2' });
     const r = syncOnOpen('m1', [], [h, htx({ id: 'p2', excluded: true })]);
     expect(r.personalAdds).toHaveLength(2);
-    expect(r.personalAdds[0]).toMatchObject({ id: 'p1', kind: 'expense', household: true, major: '食費' });
-    expect(r.personalAdds[1]).toMatchObject({ id: 'p2', kind: 'expense', household: false });
+    expect(r.personalAdds[0]).toEqual(tx({ id: 'p1', household: true }));
+    expect(r.personalAdds[1]).toEqual(tx({ id: 'p2', household: false }));
     expect(r.householdAdds).toEqual([]);
   });
   it('ignores rows owned by others', () => {
