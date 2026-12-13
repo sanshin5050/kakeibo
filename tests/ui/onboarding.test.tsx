@@ -78,7 +78,7 @@ describe('onboarding', () => {
     expect(hh.settings).toMatchObject({ householdName: '田中家', defaultGroupId: hh.groups[0].id });
     const p = await new PersonalRepo(f.stores.get('F2')!).load();
     expect(p.settings).toMatchObject({ householdId: 'F1', memberId: hh.members[0].id });
-    expect(screen.getByText(/はな/)).toBeTruthy();
+    expect(screen.getByText(/田中家 \/ はな/)).toBeTruthy();
   });
 
   it('join household rejects unknown email', async () => {

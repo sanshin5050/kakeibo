@@ -1,0 +1,188 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { useState } from 'preact/hooks';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Household } from '../../src/ui/screens/Household';
+import { MemoryTableStore } from '../../src/store/memoryStore';
+import { ensureSchema } from '../../src/store/ensureSchema';
+import { HOUSEHOLD_SHEETS, PERSONAL_SHEETS } from '../../src/store/schema';
+import { HouseholdRepo, PersonalRepo, type HouseholdData, type PersonalData } from '../../src/store/repo';
+import type { HouseholdTransaction, Member, Rule, Transaction } from '../../src/domain/types';
+
+afterEach(cleanup);
+
+const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1' };
+const other: Member = { id: 'm_2', name: '花子', email: 'b@example.com', groupId: 'g_2' };
+
+function ptx(id: string, over: Partial<Transaction> = {}): Transaction {
+  return {
+    id, date: '2026-12-03', month: '2026-12', amount: -1280, accountId: 'a_1', payerId: 'm_1',
+    merchantRaw: 'ローソン', merchant: 'ローソン', major: '未分類', minor: '', kind: 'expense',
+    household: true, status: 'confirmed', classifiedBy: 'unclassified', source: 's', sourceRef: '',
+    dedupKey: id, memo: '', updatedAt: '2026-12-01T00:00:00.000Z', ...over,
+  };
+}
+function htx(id: string, over: Partial<HouseholdTransaction> = {}): HouseholdTransaction {
+  const rest: Partial<Transaction> = ptx(id);
+  delete rest.kind;
+  delete rest.household;
+  return { ...(rest as Omit<Transaction, 'kind' | 'household'>), ownerId: 'm_1', registeredBy: 'm_1', excluded: false, ...over };
+}
+
+async function setup(opts: { htxs: HouseholdTransaction[]; ptxs?: Transaction[]; rules?: Rule[] }) {
+  const pStore = new MemoryTableStore();
+  const hStore = new MemoryTableStore();
+  await ensureSchema(pStore, PERSONAL_SHEETS);
+  await ensureSchema(hStore, HOUSEHOLD_SHEETS);
+  const personal = new PersonalRepo(pStore);
+  const household = new HouseholdRepo(hStore);
+  await household.saveMembers([me, other]);
+  await household.saveGroups([{ id: 'g_1', name: '夫' }, { id: 'g_2', name: '妻' }]);
+  await household.saveCategories([
+    { major: '食費', minors: ['コンビニ', '外食'], groupId: 'g_1' },
+    { major: '日用品', minors: ['雑貨'], groupId: 'g_2' },
+    { major: '未分類', minors: [], groupId: '' },
+  ]);
+  await household.saveBudgets([{ month: '2026-12', groupId: 'g_1', amount: 10000, major: '' }]);
+  await household.saveSettings({ defaultGroupId: 'g_1' });
+  if (opts.rules) await household.saveRules(opts.rules);
+  await household.addTransactions(opts.htxs);
+  await personal.addTransactions(opts.ptxs ?? []);
+  const init = { p: await personal.load(), h: await household.load() };
+  function Harness() {
+    const [d, setD] = useState<{ p: PersonalData; h: HouseholdData }>(init);
+    return (
+      <Household
+        me={me} personal={d.p} household={d.h} repos={{ personal, household }}
+        now={() => '2026-12-13T00:00:00.000Z'}
+        onDone={async () => { setD({ p: await personal.load(), h: await household.load() }); }}
+      />
+    );
+  }
+  const view = render(<Harness />);
+  return { personal, household, view };
+}
+
+describe('Household screen', () => {
+  it('shows group budget bars', async () => {
+    await setup({ htxs: [htx('t1', { major: '食費', amount: -2500 }), htx('t2', { major: '日用品', amount: -800, payerId: 'm_1' })] });
+    expect(screen.getByText('2026-12')).toBeTruthy();
+    expect(screen.getByText('予算 ¥10,000')).toBeTruthy();
+    expect(screen.getByText('使った額 ¥2,500')).toBeTruthy();
+    expect(screen.getByText('残り ¥7,500')).toBeTruthy();
+    expect(screen.getByText('消化率 25%')).toBeTruthy();
+    expect(screen.getByText('予算なし')).toBeTruthy();
+    expect(screen.getByText('夫が妻の分を立て替え ¥800')).toBeTruthy();
+    expect(screen.getByLabelText('過去12か月の推移')).toBeTruthy();
+  });
+
+  it('switches month', async () => {
+    await setup({ htxs: [htx('t1', { month: '2026-11', date: '2026-11-02', merchantRaw: '先月の店' })] });
+    expect(screen.queryByText('先月の店')).toBeNull();
+    fireEvent.click(screen.getByText('前の月'));
+    expect(screen.getByText('2026-11')).toBeTruthy();
+    expect(screen.getByText('先月の店')).toBeTruthy();
+  });
+
+  it('exclude hides row and updates personal for own tx', async () => {
+    const { household, personal } = await setup({ htxs: [htx('t1')], ptxs: [ptx('t1')] });
+    fireEvent.click(screen.getByText('家計から外す'));
+    await waitFor(() => expect(screen.queryByText('ローソン')).toBeNull());
+    expect((await household.load()).transactions[0].excluded).toBe(true);
+    expect((await personal.load()).transactions[0].household).toBe(false);
+    expect(screen.getByText('この店は次回から家計に載せない')).toBeTruthy();
+  });
+
+  it('exclude other member tx only updates household', async () => {
+    const { household, personal } = await setup({
+      htxs: [htx('t1', { ownerId: 'm_2', payerId: 'm_2' })], ptxs: [ptx('t1')],
+    });
+    fireEvent.click(screen.getByText('家計から外す'));
+    await waitFor(() => expect(screen.queryByText('ローソン')).toBeNull());
+    expect((await household.load()).transactions[0].excluded).toBe(true);
+    expect((await personal.load()).transactions[0].household).toBe(true);
+  });
+
+  it('category change offers rule creation', async () => {
+    const { household, personal } = await setup({ htxs: [htx('t1')], ptxs: [ptx('t1')] });
+    fireEvent.change(screen.getByLabelText('大項目'), { target: { value: '食費' } });
+    await waitFor(() => expect(screen.getByText('この店は次回からこの費目にする')).toBeTruthy());
+    const h = (await household.load()).transactions[0];
+    expect(h.major).toBe('食費');
+    expect(h.classifiedBy).toBe('manual');
+    expect(h.updatedAt).toBe('2026-12-13T00:00:00.000Z');
+    const p = (await personal.load()).transactions[0];
+    expect(p.major).toBe('食費');
+    expect(p.classifiedBy).toBe('manual');
+    fireEvent.click(screen.getByText('はい'));
+    await waitFor(async () => expect((await household.load()).rules.length).toBe(1));
+    const r = (await household.load()).rules[0];
+    expect(r).toMatchObject({ priority: 100, match: 'equals', keyword: 'ローソン', accountId: '', major: '食費', excludeFromHousehold: false });
+  });
+
+  it('new rule priority goes below the lowest existing; same key replaces in place', async () => {
+    const base: Rule = { priority: 50, match: 'equals', keyword: 'ローソン', accountId: '', major: '日用品', minor: '', kind: '', excludeFromHousehold: false };
+    const rule2: Rule = { ...base, priority: 70, keyword: 'セブン' };
+    const { household } = await setup({ htxs: [htx('t1'), htx('t2', { date: '2026-12-02', merchant: 'ファミマ', merchantRaw: 'ファミマ' })], rules: [base, rule2] });
+    // replace: ローソン keeps priority 50
+    fireEvent.change(screen.getAllByLabelText('大項目')[0], { target: { value: '食費' } });
+    await waitFor(() => screen.getByText('はい'));
+    fireEvent.click(screen.getByText('はい'));
+    await waitFor(async () => expect((await household.load()).rules.find((r) => r.keyword === 'ローソン')?.major).toBe('食費'));
+    let rules = (await household.load()).rules;
+    expect(rules.length).toBe(2);
+    expect(rules.find((r) => r.keyword === 'ローソン')?.priority).toBe(50);
+    // new: ファミマ gets 40
+    fireEvent.change(screen.getAllByLabelText('大項目')[1], { target: { value: '食費' } });
+    await waitFor(() => screen.getByText('はい'));
+    fireEvent.click(screen.getByText('はい'));
+    await waitFor(async () => expect((await household.load()).rules.length).toBe(3));
+    rules = (await household.load()).rules;
+    expect(rules.find((r) => r.keyword === 'ファミマ')?.priority).toBe(40);
+  });
+
+  it('exclude rule keeps tx major and sets excludeFromHousehold', async () => {
+    const { household } = await setup({ htxs: [htx('t1', { major: '食費', minor: 'コンビニ' })] });
+    fireEvent.click(screen.getByText('家計から外す'));
+    await waitFor(() => screen.getByText('はい'));
+    fireEvent.click(screen.getByText('はい'));
+    await waitFor(async () => expect((await household.load()).rules.length).toBe(1));
+    expect((await household.load()).rules[0]).toMatchObject({ major: '食費', minor: 'コンビニ', excludeFromHousehold: true, priority: 100 });
+  });
+
+  it('payer change updates household and personal for own tx', async () => {
+    const { household, personal } = await setup({ htxs: [htx('t1')], ptxs: [ptx('t1')] });
+    fireEvent.change(screen.getByLabelText('支払者'), { target: { value: 'm_2' } });
+    await waitFor(async () => expect((await household.load()).transactions[0].payerId).toBe('m_2'));
+    const p = (await personal.load()).transactions[0];
+    expect(p.payerId).toBe('m_2');
+    expect(p.classifiedBy).toBe('unclassified');
+    expect((await household.load()).transactions[0].classifiedBy).toBe('unclassified');
+  });
+
+  it('restores excluded rows with 家計に戻す', async () => {
+    const { household, personal } = await setup({
+      htxs: [htx('t1', { excluded: true })], ptxs: [ptx('t1', { household: false })],
+    });
+    expect(screen.queryByText('ローソン')).toBeNull();
+    fireEvent.click(screen.getByLabelText('外した明細も表示'));
+    expect(screen.getByText('家計から外した')).toBeTruthy();
+    fireEvent.click(screen.getByText('家計に戻す'));
+    await waitFor(async () => expect((await household.load()).transactions[0].excluded).toBe(false));
+    expect((await personal.load()).transactions[0].household).toBe(true);
+  });
+
+  it('filters to unclassified', async () => {
+    await setup({ htxs: [htx('t1'), htx('t2', { major: '食費', merchantRaw: 'ごはん屋', merchant: 'ごはん屋' })] });
+    fireEvent.click(screen.getByText('未分類 1件'));
+    expect(screen.queryByText('ごはん屋')).toBeNull();
+    fireEvent.click(screen.getByText('すべて表示'));
+    expect(screen.getByText('ごはん屋')).toBeTruthy();
+  });
+
+  it('merchant text with html is rendered as text', async () => {
+    const evil = '<img src=x onerror=alert(1)>';
+    const { view } = await setup({ htxs: [htx('t1', { merchantRaw: evil, merchant: evil })] });
+    expect(screen.getByText(evil)).toBeTruthy();
+    expect(view.container.querySelector('img')).toBeNull();
+  });
+});
