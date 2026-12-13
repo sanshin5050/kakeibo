@@ -74,10 +74,28 @@ abstract class Repo {
     await this.remove(def, gone);
   }
 
-  /** replaceAll for sheets without an id column. Person-added columns on these sheets are NOT preserved. */
-  protected async replace<T>(def: SheetDef, items: T[]): Promise<void> {
+  /**
+   * replaceAll for sheets without an id column. `keyHeaders` name the columns forming the natural key:
+   * a new row takes over the cells of columns this app does not know from the existing row with the same key
+   * (each existing row is used at most once). Rows without a match get blank extra cells.
+   */
+  protected async replace<T>(def: SheetDef, items: T[], keyHeaders: string[]): Promise<void> {
     const header = await this.store.readHeader(def.name);
-    await this.store.replaceAll(def.name, items.map((o) => toCells(toRow(def, o), header)));
+    const known = new Set(def.columns.map((c) => c.header));
+    const keyOf = (get: (h: string) => string) => keyHeaders.map(get).join('\u0000');
+    const existing = new Map<string, string[][]>();
+    for (const r of await this.store.readAll(def.name)) {
+      const k = keyOf((h) => r[header.indexOf(h)] ?? '');
+      existing.set(k, [...(existing.get(k) ?? []), r]);
+    }
+    const rows = items.map((o) => {
+      const keyed = toRow(def, o);
+      const old = existing.get(keyOf((h) => keyed[h] ?? ''))?.shift();
+      const cells = toCells(keyed, header);
+      if (old) header.forEach((h, i) => { if (!known.has(h)) cells[i] = old[i] ?? ''; });
+      return cells;
+    });
+    await this.store.replaceAll(def.name, rows);
   }
 
   /** Merges the given keys into 設定: updates existing keys, adds new ones, keeps all others. */
@@ -134,8 +152,8 @@ export class HouseholdRepo extends Repo {
   deleteTransactions(ids: string[]): Promise<void> { return this.remove(HOUSEHOLD_TRANSACTIONS, ids); }
   saveMembers(m: Member[]): Promise<void> { return this.sync(MEMBERS, m); }
   saveGroups(g: Group[]): Promise<void> { return this.sync(GROUPS, g); }
-  saveCategories(c: CategoryMajor[]): Promise<void> { return this.replace(CATEGORIES, c); }
-  saveBudgets(b: Budget[]): Promise<void> { return this.replace(BUDGETS, b); }
-  saveRules(r: Rule[]): Promise<void> { return this.replace(RULES, r); }
+  saveCategories(c: CategoryMajor[]): Promise<void> { return this.replace(CATEGORIES, c, ['大項目']); }
+  saveBudgets(b: Budget[]): Promise<void> { return this.replace(BUDGETS, b, ['月', '担当グループ', '大項目']); }
+  saveRules(r: Rule[]): Promise<void> { return this.replace(RULES, r, ['条件', 'キーワード', '口座']); }
   saveSettings(partial: Record<string, string>): Promise<void> { return this.mergeSettings(partial); }
 }

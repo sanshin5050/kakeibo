@@ -118,4 +118,37 @@ describe('repos', () => {
     await s.append('残高', [{ 口座: 'a1', 日付: '2026-01-31', 残高: 'abc' }]);
     await expect(new PersonalRepo(s).load()).rejects.toThrow(/残高.*残高/);
   });
+
+  it('saveCategories keeps person-added columns by major', async () => {
+    const s = new MemoryTableStore();
+    await ensureSchema(s, HOUSEHOLD_SHEETS);
+    const r = new HouseholdRepo(s);
+    await r.saveCategories([{ major: '食費', minors: [], groupId: '' }, { major: '日用品', minors: [], groupId: '' }]);
+    const header = [...(await s.readHeader('費目')), '私'];
+    await s.setHeader('費目', header);
+    const rows = await s.readAll('費目');
+    rows[1][header.length - 1] = 'メモ';
+    await s.replaceAll('費目', rows);
+    await r.saveCategories([{ major: '日用品', minors: ['雑貨'], groupId: 'g1' }, { major: '食費', minors: [], groupId: '' }, { major: '新', minors: [], groupId: '' }]);
+    const after = await s.readAll('費目');
+    expect(after.map((x) => [x[0], x[header.length - 1]])).toEqual([['日用品', 'メモ'], ['食費', ''], ['新', '']]);
+  });
+
+  it('saveRules keeps person-added columns across a reorder', async () => {
+    const s = new MemoryTableStore();
+    await ensureSchema(s, HOUSEHOLD_SHEETS);
+    const r = new HouseholdRepo(s);
+    const rule = (priority: number, keyword: string) => ({
+      priority, match: 'contains' as const, keyword, accountId: '', major: '食費', minor: '', kind: '' as const, excludeFromHousehold: false,
+    });
+    await r.saveRules([rule(10, 'A'), rule(20, 'B')]);
+    const header = [...(await s.readHeader('分類ルール')), '私'];
+    await s.setHeader('分類ルール', header);
+    const rows = await s.readAll('分類ルール');
+    rows[0][header.length - 1] = 'メモA';
+    await s.replaceAll('分類ルール', rows);
+    await r.saveRules([rule(10, 'B'), rule(20, 'A')]);
+    const after = await s.readAll('分類ルール');
+    expect(after.map((x) => [x[2], x[0], x[header.length - 1]])).toEqual([['B', '10', ''], ['A', '20', 'メモA']]);
+  });
 });

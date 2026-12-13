@@ -82,11 +82,13 @@ function AccountsSection({ me, personal, members, repos, ctl }: {
   }
   function submit() {
     if (f.name.trim() === '') { ctl.fail('名前を入力してください'); return; }
-    const fields = { name: f.name.trim(), type: f.type, definitionId: f.definitionId, primaryHolderId: f.primaryHolderId, cutoverDate: f.cutoverDate };
-    const next: Account[] = editing === null
-      ? [...personal.accounts, { id: randomId('a_'), ownerId: me.id, mfAliases: [], ...fields }]
-      : personal.accounts.map((a) => (a.id === editing ? { ...a, ...fields } : a));
+    const fields = { name: f.name.trim(), type: f.type, definitionId: f.definitionId, cutoverDate: f.cutoverDate };
+    const holder = (ownerId: string) => (f.type === 'card' ? f.primaryHolderId : ownerId);
     void ctl.run(async () => {
+      const fresh = (await repos.personal.load()).accounts;
+      const next: Account[] = editing === null
+        ? [...fresh, { id: randomId('a_'), ownerId: me.id, mfAliases: [], primaryHolderId: holder(me.id), ...fields }]
+        : fresh.map((a) => (a.id === editing ? { ...a, ...fields, primaryHolderId: holder(a.ownerId) } : a));
       await repos.personal.saveAccounts(next);
       setEditing(null);
       setF(blank);
@@ -113,11 +115,13 @@ function AccountsSection({ me, personal, members, repos, ctl }: {
           {defs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
       </label>
-      <label>本会員{' '}
-        <select value={f.primaryHolderId} disabled={ctl.busy} onChange={(e) => setF({ ...f, primaryHolderId: val(e) })}>
-          {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-        </select>
-      </label>
+      {f.type === 'card' && (
+        <label>本会員{' '}
+          <select value={f.primaryHolderId} disabled={ctl.busy} onChange={(e) => setF({ ...f, primaryHolderId: val(e) })}>
+            {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+        </label>
+      )}
       <label>切替日 <input type="date" value={f.cutoverDate} disabled={ctl.busy} onInput={(e) => setF({ ...f, cutoverDate: val(e) })} /></label>
       <button type="button" disabled={ctl.busy} onClick={submit}>{editing === null ? '追加' : '保存'}</button>
       {editing !== null && (
@@ -158,8 +162,11 @@ function MembersSection({ me, members, groups, isRep, repos, share, ctl, onRemov
       return;
     }
     void ctl.run(async () => {
+      const before = (await repos.household.load()).members;
+      if (before.some((m) => m.email.toLowerCase() === addr.toLowerCase())) throw new Error('このメールアドレスはすでにメンバーです');
       await share(addr);
-      await repos.household.saveMembers([...members, { id: randomId('m_'), name: name.trim(), email: addr, groupId }]);
+      const fresh = (await repos.household.load()).members;
+      await repos.household.saveMembers([...fresh, { id: randomId('m_'), name: name.trim(), email: addr, groupId }]);
       setName('');
       setEmail('');
     });
@@ -168,12 +175,15 @@ function MembersSection({ me, members, groups, isRep, repos, share, ctl, onRemov
     const d = draftOf(m);
     if (d.name.trim() === '') { ctl.fail('表示名を入力してください'); return; }
     void ctl.run(async () => {
-      await repos.household.saveMembers(members.map((x) => (x.id === m.id ? { ...x, name: d.name.trim(), groupId: d.groupId } : x)));
+      const fresh = (await repos.household.load()).members;
+      await repos.household.saveMembers(fresh.map((x) => (x.id === m.id ? { ...x, name: d.name.trim(), groupId: d.groupId } : x)));
     });
   }
   function remove(m: Member) {
     void ctl.run(async () => {
-      await repos.household.saveMembers(members.filter((x) => x.id !== m.id));
+      const fresh = (await repos.household.load()).members;
+      if (fresh.length <= 1) throw new Error('最後のメンバーは外せません');
+      await repos.household.saveMembers(fresh.filter((x) => x.id !== m.id));
       setConfirming(null);
       onRemoved();
     });
@@ -225,12 +235,16 @@ function GroupsSection({ groups, repos, ctl }: { groups: Group[]; repos: Setting
   function rename(g: Group) {
     const n = (drafts[g.id] ?? g.name).trim();
     if (n === '') { ctl.fail('名前を入力してください'); return; }
-    void ctl.run(() => repos.household.saveGroups(groups.map((x) => (x.id === g.id ? { ...x, name: n } : x))));
+    void ctl.run(async () => {
+      const fresh = (await repos.household.load()).groups;
+      await repos.household.saveGroups(fresh.map((x) => (x.id === g.id ? { ...x, name: n } : x)));
+    });
   }
   function add() {
     if (name.trim() === '') { ctl.fail('名前を入力してください'); return; }
     void ctl.run(async () => {
-      await repos.household.saveGroups([...groups, { id: randomId('g_'), name: name.trim() }]);
+      const fresh = (await repos.household.load()).groups;
+      await repos.household.saveGroups([...fresh, { id: randomId('g_'), name: name.trim() }]);
       setName('');
     });
   }
@@ -257,13 +271,16 @@ function CategoriesSection({ household, repos, ctl }: { household: HouseholdData
   const defaultGroupId = household.settings.defaultGroupId ?? '';
   const defaultName = groups.find((g) => g.id === defaultGroupId)?.name ?? '';
   const [minorDrafts, setMinorDrafts] = useState<Record<string, string>>({});
-  const update = (major: string, patch: Partial<CategoryMajor>) =>
-    ctl.run(() => repos.household.saveCategories(categories.map((c) => (c.major === major ? { ...c, ...patch } : c))));
+  const update = (major: string, patch: (c: CategoryMajor) => Partial<CategoryMajor>) =>
+    ctl.run(async () => {
+      const fresh = (await repos.household.load()).categories;
+      await repos.household.saveCategories(fresh.map((c) => (c.major === major ? { ...c, ...patch(c) } : c)));
+    });
   function addMinor(c: CategoryMajor) {
     const m = (minorDrafts[c.major] ?? '').trim();
     if (m === '') { ctl.fail('中項目を入力してください'); return; }
     if (c.minors.includes(m)) { ctl.fail('その中項目はすでにあります'); return; }
-    void update(c.major, { minors: [...c.minors, m] }).then(() => setMinorDrafts((d) => ({ ...d, [c.major]: '' })));
+    void update(c.major, (x) => ({ minors: x.minors.includes(m) ? x.minors : [...x.minors, m] })).then(() => setMinorDrafts((d) => ({ ...d, [c.major]: '' })));
   }
   return (
     <section>
@@ -277,7 +294,7 @@ function CategoriesSection({ household, repos, ctl }: { household: HouseholdData
           <li key={c.major}>
             <strong>{c.major}</strong>{' '}
             <select aria-label={`${c.major}の担当グループ`} value={c.groupId} disabled={ctl.busy}
-              onChange={(e) => void update(c.major, { groupId: val(e) })}>
+              onChange={(e) => void update(c.major, () => ({ groupId: val(e) }))}>
               <option value="">{`既定（${defaultName}）`}</option>
               {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
@@ -301,7 +318,7 @@ function BudgetSection({ month0, groups, budgets, repos, ctl }: {
   ]));
   const [draft, setDraft] = useState<Record<string, string>>(fromBudgets);
   useEffect(() => setDraft(fromBudgets()), [month, budgets, groups]);
-  const others = (m: string) => budgets.filter((b) => !(b.month === m && b.major === ''));
+  const others = (all: Budget[], m: string) => all.filter((b) => !(b.month === m && b.major === ''));
 
   function save() {
     const rows: Budget[] = [];
@@ -311,12 +328,18 @@ function BudgetSection({ month0, groups, budgets, repos, ctl }: {
       if (!/^\d+$/.test(t)) { ctl.fail(`${g.name}の予算は0以上の整数で入力してください`); return; }
       rows.push({ month, groupId: g.id, amount: Number(t), major: '' });
     }
-    void ctl.run(() => repos.household.saveBudgets([...others(month), ...rows]));
+    void ctl.run(async () => {
+      const fresh = (await repos.household.load()).budgets;
+      await repos.household.saveBudgets([...others(fresh, month), ...rows]);
+    });
   }
   function copyLast() {
-    const prev = budgets.filter((b) => b.month === shiftMonth(month, -1) && b.major === '');
-    if (prev.length === 0) { ctl.info('先月の予算がありません'); return; }
-    void ctl.run(() => repos.household.saveBudgets([...others(month), ...prev.map((b) => ({ ...b, month }))]));
+    void ctl.run(async () => {
+      const fresh = (await repos.household.load()).budgets;
+      const prev = fresh.filter((b) => b.month === shiftMonth(month, -1) && b.major === '');
+      if (prev.length === 0) { ctl.info('先月の予算がありません'); return; }
+      await repos.household.saveBudgets([...others(fresh, month), ...prev.map((b) => ({ ...b, month }))]);
+    });
   }
 
   return (
@@ -351,23 +374,43 @@ function RulesSection({ rules, categories, accounts, repos, ctl }: {
   const sorted = rules.map((r, i) => ({ r, i })).sort((a, b) => a.r.priority - b.r.priority || a.i - b.i).map((x) => x.r);
   const accountName = (id: string) => (id === '' ? 'すべて' : accounts.find((a) => a.id === id)?.name ?? id);
 
+  const sameRule = (x: Rule, y: Rule) =>
+    x.match === y.match && x.keyword === y.keyword && x.accountId === y.accountId && x.priority === y.priority;
+  const changed = () => new Error('ほかの人が変更しました。再読み込みしてやり直してください');
+  const sortStable = (list: Rule[]) => list.map((r, i) => ({ r, i })).sort((a, b) => a.r.priority - b.r.priority || a.i - b.i).map((x) => x.r);
+
   function move(idx: number, d: -1 | 1) {
     const j = idx + d;
     if (j < 0 || j >= sorted.length) return;
-    let list = sorted;
-    if (list[idx].priority === list[j].priority) list = list.map((r, k) => ({ ...r, priority: (k + 1) * 10 }));
-    const a = list[idx], b = list[j];
-    list = list.map((r, k) => (k === idx ? { ...r, priority: b.priority } : k === j ? { ...r, priority: a.priority } : r));
-    void ctl.run(() => repos.household.saveRules(list));
+    const a = sorted[idx], b = sorted[j];
+    void ctl.run(async () => {
+      let list = sortStable((await repos.household.load()).rules);
+      const ia = list.findIndex((r) => sameRule(r, a));
+      const ib = list.findIndex((r, k) => k !== ia && sameRule(r, b));
+      if (ia < 0 || ib < 0) throw changed();
+      if (list[ia].priority === list[ib].priority) list = list.map((r, k) => ({ ...r, priority: (k + 1) * 10 }));
+      const pa = list[ia].priority, pb = list[ib].priority;
+      list = list.map((r, k) => (k === ia ? { ...r, priority: pb } : k === ib ? { ...r, priority: pa } : r));
+      await repos.household.saveRules(list);
+    });
+  }
+  function remove(r: Rule) {
+    void ctl.run(async () => {
+      const fresh = sortStable((await repos.household.load()).rules);
+      const at = fresh.findIndex((x) => sameRule(x, r));
+      if (at < 0) throw changed();
+      await repos.household.saveRules(fresh.filter((_, k) => k !== at));
+    });
   }
   function add() {
     if (keyword.trim() === '') { ctl.fail('キーワードを入力してください'); return; }
-    const priority = rules.length === 0 ? 100 : Math.max(...rules.map((r) => r.priority)) + 10;
-    const rule: Rule = {
-      priority, match, keyword: keyword.trim(), accountId, major: cat.major, minor: cat.minor, kind, excludeFromHousehold: exclude,
-    };
     void ctl.run(async () => {
-      await repos.household.saveRules([...rules, rule]);
+      const fresh = (await repos.household.load()).rules;
+      const priority = fresh.length === 0 ? 100 : Math.max(...fresh.map((r) => r.priority)) + 10;
+      const rule: Rule = {
+        priority, match, keyword: keyword.trim(), accountId, major: cat.major, minor: cat.minor, kind, excludeFromHousehold: exclude,
+      };
+      await repos.household.saveRules([...fresh, rule]);
       setKeyword('');
     });
   }
@@ -383,8 +426,7 @@ function RulesSection({ rules, categories, accounts, repos, ctl }: {
             {r.excludeFromHousehold && ' / 家計に載せない'}{' '}
             <button type="button" disabled={ctl.busy || i === 0} onClick={() => move(i, -1)}>上へ</button>
             <button type="button" disabled={ctl.busy || i === sorted.length - 1} onClick={() => move(i, 1)}>下へ</button>
-            <button type="button" disabled={ctl.busy}
-              onClick={() => void ctl.run(() => repos.household.saveRules(sorted.filter((_, k) => k !== i)))}>削除</button>
+            <button type="button" disabled={ctl.busy} onClick={() => remove(r)}>削除</button>
           </li>
         ))}
       </ul>
@@ -414,8 +456,11 @@ function RulesSection({ rules, categories, accounts, repos, ctl }: {
 function DefinitionsSection({ personal, repos, ctl }: { personal: PersonalData; repos: SettingsProps['repos']; ctl: Ctl }) {
   const custom = personal.definitions.filter((d) => !d.builtin);
   function del(id: string) {
-    if (personal.accounts.some((a) => a.definitionId === id)) { ctl.fail('この取込定義を使っている口座があります'); return; }
-    void ctl.run(() => repos.personal.saveDefinitions(personal.definitions.filter((d) => d.id !== id)));
+    void ctl.run(async () => {
+      const fresh = await repos.personal.load();
+      if (fresh.accounts.some((a) => a.definitionId === id)) throw new Error('この取込定義を使っている口座があります');
+      await repos.personal.saveDefinitions(fresh.definitions.filter((d) => d.id !== id));
+    });
   }
   return (
     <section>

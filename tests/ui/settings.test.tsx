@@ -209,4 +209,53 @@ describe('Settings', () => {
     expect(a).toMatchObject({ name: '三菱UFJ', ownerId: 'm_1', primaryHolderId: 'm_1', definitionId: '', mfAliases: [] });
     expect(a.id).toMatch(/^a_[0-9a-z]{8}$/);
   });
+
+  it('primary holder is only for cards and resets to the owner otherwise', async () => {
+    const { personal } = await setup({ accounts: [{ ...acct, type: 'bank', definitionId: '', primaryHolderId: 'm_2' }] });
+    const s = sec('口座');
+    fireEvent.click(within(s).getByRole('button', { name: '編集' }));
+    expect(within(s).queryByLabelText('本会員')).toBeNull();
+    fireEvent.click(within(s).getByRole('button', { name: '保存' }));
+    await waitFor(async () => expect((await personal.load()).accounts[0].primaryHolderId).toBe('m_1'));
+    fireEvent.click(within(s).getByRole('button', { name: '編集' }));
+    fireEvent.change(within(s).getByLabelText('種類', { selector: 'select' }), { target: { value: 'card' } });
+    expect(within(s).getByLabelText('本会員')).toBeTruthy();
+  });
+
+  it('keeps a group another person added meanwhile', async () => {
+    const { household } = await setup();
+    await household.saveGroups([...(await household.load()).groups, { id: 'g_3', name: '子' }]);
+    const s = sec('担当グループ');
+    input(s, '新しいグループ名', '祖父母');
+    fireEvent.click(within(s).getByRole('button', { name: '追加' }));
+    await waitFor(async () => expect((await household.load()).groups).toHaveLength(4));
+    expect((await household.load()).groups.map((g) => g.id)).toContain('g_3');
+  });
+
+  it('keeps a rule another person added meanwhile', async () => {
+    const { household } = await setup({ rules: [rule(10, 'セブン'), rule(20, 'ローソン')] });
+    await household.saveRules([...(await household.load()).rules, rule(30, 'スタバ')]);
+    fireEvent.click(within(within(sec('分類ルール')).getAllByRole('listitem')[1]).getByRole('button', { name: '上へ' }));
+    await waitFor(async () => expect((await household.load()).rules.find((x) => x.keyword === 'ローソン')?.priority).toBe(10));
+    expect((await household.load()).rules.map((x) => x.keyword).sort()).toEqual(['スタバ', 'セブン', 'ローソン']);
+  });
+
+  it('refuses to reorder a rule that changed meanwhile', async () => {
+    const { household } = await setup({ rules: [rule(10, 'セブン'), rule(20, 'ローソン')] });
+    await household.saveRules([rule(10, 'セブン')]);
+    fireEvent.click(within(within(sec('分類ルール')).getAllByRole('listitem')[1]).getByRole('button', { name: '上へ' }));
+    await screen.findByText('ほかの人が変更しました。再読み込みしてやり直してください');
+    expect((await household.load()).rules).toHaveLength(1);
+  });
+
+  it('keeps budget rows another person added meanwhile', async () => {
+    const { household } = await setup();
+    const theirs: Budget = { month: '2026-11', groupId: 'g_2', amount: 7, major: '' };
+    await household.saveBudgets([theirs]);
+    const s = sec('予算');
+    input(s, '夫の予算', '100');
+    fireEvent.click(within(s).getByRole('button', { name: '保存' }));
+    await waitFor(async () => expect((await household.load()).budgets).toHaveLength(2));
+    expect((await household.load()).budgets).toContainEqual(theirs);
+  });
 });
