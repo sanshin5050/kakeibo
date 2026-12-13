@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { pushToHousehold, syncOnOpen, toHousehold } from '../../src/store/sync';
+import type { HouseholdTransaction, Transaction } from '../../src/domain/types';
+
+const tx = (o: Partial<Transaction> = {}): Transaction => ({
+  id: 't1', date: '2026-12-01', month: '2026-12', amount: -1000,
+  accountId: 'a1', payerId: 'm1', merchantRaw: 'ストア', merchant: 'ストア',
+  major: '食費', minor: '食料品', kind: 'expense', household: true,
+  status: 'confirmed', classifiedBy: 'rule', source: 'csv', sourceRef: 'r1',
+  dedupKey: 'k1', memo: '', updatedAt: '2026-12-01T00:00:00Z', ...o,
+});
+const htx = (o: Partial<HouseholdTransaction> = {}): HouseholdTransaction => {
+  const rest: Partial<Transaction> = tx();
+  delete rest.kind;
+  delete rest.household;
+  return { ...(rest as Omit<Transaction, 'kind' | 'household'>), ownerId: 'm1', registeredBy: 'm1', excluded: false, ...o };
+};
+
+describe('toHousehold', () => {
+  it('copies fields, drops kind/household, sets owner fields', () => {
+    const h = toHousehold(tx({ id: 'x' }), 'm1', 'm2');
+    expect(h).not.toHaveProperty('kind');
+    expect(h).not.toHaveProperty('household');
+    expect(h).toMatchObject({ id: 'x', ownerId: 'm1', registeredBy: 'm2', excluded: false, amount: -1000 });
+  });
+});
+
+describe('rule 1: push to household', () => {
+  it('adds household expenses missing from household', () => {
+    const adds = pushToHousehold([tx()], [], 'm1');
+    expect(adds).toEqual([toHousehold(tx(), 'm1', 'm1')]);
+  });
+  it('skips ids already in household', () => {
+    expect(pushToHousehold([tx()], [htx()], 'm1')).toEqual([]);
+  });
+  it('does not push transfers or income, or household=false', () => {
+    const p = [tx({ id: 'a', kind: 'transfer' }), tx({ id: 'b', kind: 'income' }), tx({ id: 'c', household: false })];
+    expect(pushToHousehold(p, [], 'm1')).toEqual([]);
+  });
+});
+
+describe('rule 2: household edits to personal', () => {
+  it('household edit newer than personal wins', () => {
+    const p = tx();
+    const h = htx({ major: '外食', minor: '昼食', payerId: 'm2', memo: 'm', classifiedBy: 'manual', updatedAt: '2026-12-02T00:00:00Z' });
+    const r = syncOnOpen('m1', [p], [h]);
+    expect(r.personalUpdates).toEqual([{ ...p, major: '外食', minor: '昼食', payerId: 'm2', memo: 'm', classifiedBy: 'manual', updatedAt: '2026-12-02T00:00:00Z' }]);
+    expect(p.major).toBe('食費');
+  });
+  it('personal edit newer than household is kept', () => {
+    const r = syncOnOpen('m1', [tx({ updatedAt: '2026-12-03T00:00:00Z' })], [htx({ major: '外食', updatedAt: '2026-12-02T00:00:00Z' })]);
+    expect(r.personalUpdates).toEqual([]);
+  });
+  it('equal updatedAt changes nothing', () => {
+    expect(syncOnOpen('m1', [tx()], [htx({ major: '外食' })]).personalUpdates).toEqual([]);
+  });
+  it('excluded household row sets personal household=false, keeping updatedAt', () => {
+    const r = syncOnOpen('m1', [tx()], [htx({ excluded: true })]);
+    expect(r.personalUpdates).toEqual([tx({ household: false })]);
+  });
+  it('both sub-cases yield a single update', () => {
+    const r = syncOnOpen('m1', [tx()], [htx({ excluded: true, major: '外食', updatedAt: '2026-12-02T00:00:00Z' })]);
+    expect(r.personalUpdates).toHaveLength(1);
+    expect(r.personalUpdates[0]).toMatchObject({ household: false, major: '外食', updatedAt: '2026-12-02T00:00:00Z' });
+  });
+  it('ignores rows owned by others', () => {
+    const r = syncOnOpen('m1', [tx()], [htx({ ownerId: 'm2', excluded: true, updatedAt: '2026-12-09T00:00:00Z' })]);
+    expect(r.personalUpdates).toEqual([]);
+  });
+});
+
+describe('rule 3: proxy entries pulled in', () => {
+  it('adds personal expense with household = !excluded', () => {
+    const h = htx({ id: 'p1', registeredBy: 'm2' });
+    const r = syncOnOpen('m1', [], [h, htx({ id: 'p2', excluded: true })]);
+    expect(r.personalAdds).toHaveLength(2);
+    expect(r.personalAdds[0]).toMatchObject({ id: 'p1', kind: 'expense', household: true, major: '食費' });
+    expect(r.personalAdds[1]).toMatchObject({ id: 'p2', kind: 'expense', household: false });
+    expect(r.householdAdds).toEqual([]);
+  });
+  it('ignores rows owned by others', () => {
+    expect(syncOnOpen('m1', [], [htx({ ownerId: 'm2' })]).personalAdds).toEqual([]);
+  });
+  it('returns householdAdds from rule 1', () => {
+    expect(syncOnOpen('m1', [tx()], []).householdAdds).toHaveLength(1);
+  });
+});
