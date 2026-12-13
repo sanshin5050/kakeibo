@@ -22,6 +22,12 @@ function parseAmount(s: string): number | null {
   return Number(m[1]) || 0;
 }
 
+/** For kindRules: also folds the bank-style spellings (－ for ー, separate ゛゜ marks) into plain kana. */
+function foldForRules(raw: string): string {
+  const composed = raw.replace(/\u309b/g, '\u3099').replace(/\u309c/g, '\u309a');
+  return normalizeMerchant(composed).replace(/[-\u2010\u2011\u2013\u2014\u2212]/g, 'ー');
+}
+
 export function applyDefinition(
   rows: string[][],
   def: ImportDefinition,
@@ -70,9 +76,9 @@ export function applyDefinition(
     let kind: Kind | undefined;
     if (cell(r, idx.transferFlag) === '1') kind = 'transfer';
     if (!kind) {
-      const m = normalizeMerchant(merchantRaw);
+      const m = foldForRules(merchantRaw);
       kind = def.kindRules.find((k) => {
-        const needle = normalizeMerchant(k.contains);
+        const needle = foldForRules(k.contains);
         return needle !== '' && m.includes(needle);
       })?.kind;
     }

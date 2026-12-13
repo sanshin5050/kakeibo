@@ -1,7 +1,7 @@
 import type { ImportDefinition } from '../../domain/types';
 
-// Matching runs on NFKC-normalized text, so halfwidth/fullwidth variants are equivalent. The bank also writes
-// voiced marks as separate characters (e.g. ヘ゜), which stay as-is after NFKC, so those spellings are listed too.
+// kindRules matching folds the bank's spellings (halfwidth/fullwidth, － for ー, separate ゛゜ marks), so one
+// spelling per company is enough.
 export const RAKUTEN_BANK_DEFINITION: ImportDefinition = {
   id: 'rakuten_bank',
   name: '楽天銀行',
@@ -20,7 +20,6 @@ export const RAKUTEN_BANK_DEFINITION: ImportDefinition = {
     { contains: 'ショウケン', kind: 'transfer' },
     // PayPay charges
     { contains: 'ペイペイ', kind: 'transfer' },
-    { contains: 'ヘ゜イヘ゜イ', kind: 'transfer' },
     { contains: 'PayPay', kind: 'transfer' },
   ],
 };

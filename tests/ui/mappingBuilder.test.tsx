@@ -117,4 +117,35 @@ describe('Import with mapping', () => {
     expect((await personal.load()).definitions).toHaveLength(1);
     await screen.findByText('口座を追加');
   });
+
+  it('after saving a definition whose reload fails, import is marked stale', async () => {
+    const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1' };
+    const pStore = new MemoryTableStore();
+    const hStore = new MemoryTableStore();
+    await ensureSchema(pStore, PERSONAL_SHEETS);
+    await ensureSchema(hStore, HOUSEHOLD_SHEETS);
+    const personal = new PersonalRepo(pStore);
+    const household = new HouseholdRepo(hStore);
+    const init = { p: await personal.load(), h: await household.load() };
+    function Harness() {
+      const [d] = useState<{ p: PersonalData; h: HouseholdData }>(init);
+      return (
+        <Import me={me} personal={d.p} household={d.h} repos={{ personal, household }}
+          now={() => '2026-12-13T00:00:00.000Z'}
+          onDone={async () => false} />
+      );
+    }
+    const view = render(<Harness />);
+    const input = view.container.querySelector('input[type=file]') as HTMLInputElement;
+    Object.defineProperty(input, 'files', { value: [new File([CSV], 'u.csv')], configurable: true });
+    fireEvent.change(input);
+    fireEvent.click(await screen.findByRole('button', { name: '列を自分で対応付ける' }));
+    fireEvent.click(screen.getByRole('button', { name: '2行目を見出しにする' }));
+    setRole(1, '利用日');
+    setRole(2, '利用先');
+    setRole(3, '金額');
+    fireEvent.input(screen.getByLabelText('名前'), { target: { value: '自作カード' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await screen.findByText('再読み込みしてからやり直してください');
+  });
 });

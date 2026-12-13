@@ -181,7 +181,8 @@ export function Import(props: ImportProps) {
   const saveDefinition = async (d: ImportDefinition) => {
     try {
       await repos.personal.saveDefinitions([...personal.definitions, d]);
-      await props.onDone();
+      // Saved; if the reload fails the next save would overwrite this one with a stale list.
+      if ((await props.onDone()) === false) setStale(true);
       setBuilding(false);
       setDefId(d.id);
     } catch (e) {
