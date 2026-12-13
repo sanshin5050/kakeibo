@@ -58,6 +58,7 @@ export function syncOnOpen(
         payerId: h.payerId,
         memo: h.memo,
         classifiedBy: h.classifiedBy,
+        household: !h.excluded,
         updatedAt: h.updatedAt,
       };
     }

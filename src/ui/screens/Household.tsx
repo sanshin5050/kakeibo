@@ -44,6 +44,7 @@ export function Household({ me, personal, household, repos, now, onDone }: House
   const [onlyUnclassified, setOnlyUnclassified] = useState(false);
   const [showExcluded, setShowExcluded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const { members, groups, categories, budgets, rules, transactions } = household;
   const defaultGroupId = household.settings.defaultGroupId ?? '';
@@ -72,6 +73,7 @@ export function Household({ me, personal, household, repos, now, onDone }: House
     t: HouseholdTransaction, hh: Partial<HouseholdTransaction>, pp: Partial<Transaction>, then?: Prompt,
   ) {
     setError(null);
+    setBusy(true);
     try {
       const at = now();
       await repos.household.updateTransactions([{ ...t, ...hh, updatedAt: at }]);
@@ -81,6 +83,8 @@ export function Household({ me, personal, household, repos, now, onDone }: House
       await onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -89,30 +93,33 @@ export function Household({ me, personal, household, repos, now, onDone }: House
     setPrompt(null);
     if (!yes || p === null) return;
     setError(null);
+    setBusy(true);
     try {
       await repos.household.saveRules(learnRule(rules, p));
       await onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
     }
   }
 
   const actions = (t: HouseholdTransaction) => t.excluded ? (
     <>
       <span>家計から外した</span>{' '}
-      <button type="button" onClick={() => void mutate(t, { excluded: false }, { household: true })}>家計に戻す</button>
+      <button type="button" disabled={busy} onClick={() => void mutate(t, { excluded: false }, { household: true })}>家計に戻す</button>
     </>
   ) : (
     <details>
       <summary>変更</summary>
-      <CategoryPicker categories={categories} value={{ major: t.major, minor: t.minor }}
+      <CategoryPicker categories={categories} disabled={busy} value={{ major: t.major, minor: t.minor }}
         onChange={(v) => void mutate(t, { ...v, classifiedBy: 'manual' }, { ...v, classifiedBy: 'manual' },
           { kind: 'category', keyword: t.merchant, ...v })} />
-      <select aria-label="支払者" value={t.payerId}
+      <select aria-label="支払者" value={t.payerId} disabled={busy}
         onChange={(e) => void mutate(t, { payerId: (e.target as HTMLSelectElement).value }, { payerId: (e.target as HTMLSelectElement).value })}>
         {members.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
       </select>
-      <button type="button" onClick={() => void mutate(t, { excluded: true }, { household: false },
+      <button type="button" disabled={busy} onClick={() => void mutate(t, { excluded: true }, { household: false },
         { kind: 'exclude', keyword: t.merchant, major: t.major, minor: t.minor })}>家計から外す</button>
     </details>
   );
@@ -150,8 +157,8 @@ export function Household({ me, personal, household, repos, now, onDone }: House
       {prompt !== null && (
         <div role="group" aria-label="ルールの学習">
           <p>{prompt.kind === 'category' ? 'この店は次回からこの費目にする' : 'この店は次回から家計に載せない'}</p>
-          <button type="button" onClick={() => void answer(true)}>はい</button>
-          <button type="button" onClick={() => void answer(false)}>いいえ</button>
+          <button type="button" disabled={busy} onClick={() => void answer(true)}>はい</button>
+          <button type="button" disabled={busy} onClick={() => void answer(false)}>いいえ</button>
         </div>
       )}
       <TxList items={items} actions={actions} detail={(t) => (

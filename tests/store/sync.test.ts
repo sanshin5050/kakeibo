@@ -70,6 +70,11 @@ describe('rule 2: household edits to personal', () => {
     expect(r.personalUpdates).toHaveLength(1);
     expect(r.personalUpdates[0]).toMatchObject({ household: false, major: '外食', updatedAt: '2026-12-02T00:00:00Z' });
   });
+  it('newer restored household row sets personal household=true', () => {
+    const r = syncOnOpen('m1', [tx({ household: false })], [htx({ excluded: false, updatedAt: '2026-12-02T00:00:00Z' })]);
+    expect(r.personalUpdates).toHaveLength(1);
+    expect(r.personalUpdates[0]).toMatchObject({ household: true, updatedAt: '2026-12-02T00:00:00Z' });
+  });
   it('ignores rows owned by others', () => {
     const r = syncOnOpen('m1', [tx()], [htx({ ownerId: 'm2', excluded: true, updatedAt: '2026-12-09T00:00:00Z' })]);
     expect(r.personalUpdates).toEqual([]);

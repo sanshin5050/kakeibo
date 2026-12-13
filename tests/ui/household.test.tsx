@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Household } from '../../src/ui/screens/Household';
 import { MemoryTableStore } from '../../src/store/memoryStore';
 import { ensureSchema } from '../../src/store/ensureSchema';
@@ -62,6 +62,11 @@ async function setup(opts: { htxs: HouseholdTransaction[]; ptxs?: Transaction[];
   return { personal, household, view };
 }
 
+async function clickYes() {
+  await waitFor(() => expect((screen.getByText('はい') as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(screen.getByText('はい'));
+}
+
 describe('Household screen', () => {
   it('shows group budget bars', async () => {
     await setup({ htxs: [htx('t1', { major: '食費', amount: -2500 }), htx('t2', { major: '日用品', amount: -800, payerId: 'm_1' })] });
@@ -105,6 +110,7 @@ describe('Household screen', () => {
   it('category change offers rule creation', async () => {
     const { household, personal } = await setup({ htxs: [htx('t1')], ptxs: [ptx('t1')] });
     fireEvent.change(screen.getByLabelText('大項目'), { target: { value: '食費' } });
+    fireEvent.click(screen.getByText('この費目にする'));
     await waitFor(() => expect(screen.getByText('この店は次回からこの費目にする')).toBeTruthy());
     const h = (await household.load()).transactions[0];
     expect(h.major).toBe('食費');
@@ -113,7 +119,7 @@ describe('Household screen', () => {
     const p = (await personal.load()).transactions[0];
     expect(p.major).toBe('食費');
     expect(p.classifiedBy).toBe('manual');
-    fireEvent.click(screen.getByText('はい'));
+    await clickYes();
     await waitFor(async () => expect((await household.load()).rules.length).toBe(1));
     const r = (await household.load()).rules[0];
     expect(r).toMatchObject({ priority: 100, match: 'equals', keyword: 'ローソン', accountId: '', major: '食費', excludeFromHousehold: false });
@@ -125,16 +131,16 @@ describe('Household screen', () => {
     const { household } = await setup({ htxs: [htx('t1'), htx('t2', { date: '2026-12-02', merchant: 'ファミマ', merchantRaw: 'ファミマ' })], rules: [base, rule2] });
     // replace: ローソン keeps priority 50
     fireEvent.change(screen.getAllByLabelText('大項目')[0], { target: { value: '食費' } });
-    await waitFor(() => screen.getByText('はい'));
-    fireEvent.click(screen.getByText('はい'));
+    fireEvent.click(screen.getAllByText('この費目にする')[0]);
+    await clickYes();
     await waitFor(async () => expect((await household.load()).rules.find((r) => r.keyword === 'ローソン')?.major).toBe('食費'));
     let rules = (await household.load()).rules;
     expect(rules.length).toBe(2);
     expect(rules.find((r) => r.keyword === 'ローソン')?.priority).toBe(50);
     // new: ファミマ gets 40
     fireEvent.change(screen.getAllByLabelText('大項目')[1], { target: { value: '食費' } });
-    await waitFor(() => screen.getByText('はい'));
-    fireEvent.click(screen.getByText('はい'));
+    fireEvent.click(screen.getAllByText('この費目にする')[1]);
+    await clickYes();
     await waitFor(async () => expect((await household.load()).rules.length).toBe(3));
     rules = (await household.load()).rules;
     expect(rules.find((r) => r.keyword === 'ファミマ')?.priority).toBe(40);
@@ -143,8 +149,7 @@ describe('Household screen', () => {
   it('exclude rule keeps tx major and sets excludeFromHousehold', async () => {
     const { household } = await setup({ htxs: [htx('t1', { major: '食費', minor: 'コンビニ' })] });
     fireEvent.click(screen.getByText('家計から外す'));
-    await waitFor(() => screen.getByText('はい'));
-    fireEvent.click(screen.getByText('はい'));
+    await clickYes();
     await waitFor(async () => expect((await household.load()).rules.length).toBe(1));
     expect((await household.load()).rules[0]).toMatchObject({ major: '食費', minor: 'コンビニ', excludeFromHousehold: true, priority: 100 });
   });
@@ -177,6 +182,41 @@ describe('Household screen', () => {
     expect(screen.queryByText('ごはん屋')).toBeNull();
     fireEvent.click(screen.getByText('すべて表示'));
     expect(screen.getByText('ごはん屋')).toBeTruthy();
+  });
+
+  it('major then minor then button writes once with both values', async () => {
+    const { household } = await setup({ htxs: [htx('t1')], ptxs: [ptx('t1')] });
+    const spy = vi.spyOn(household, 'updateTransactions');
+    const btn = screen.getByText('この費目にする') as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('大項目'), { target: { value: '食費' } });
+    fireEvent.change(screen.getByLabelText('小項目'), { target: { value: 'コンビニ' } });
+    expect(spy).not.toHaveBeenCalled();
+    fireEvent.click(btn);
+    await waitFor(() => screen.getByText('この店は次回からこの費目にする'));
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0][0][0]).toMatchObject({ major: '食費', minor: 'コンビニ' });
+    await clickYes();
+    await waitFor(async () => expect((await household.load()).rules.length).toBe(1));
+    expect((await household.load()).rules[0]).toMatchObject({ major: '食費', minor: 'コンビニ' });
+  });
+
+  it('disables action controls while a write is in flight', async () => {
+    const { household } = await setup({ htxs: [htx('t1')], ptxs: [ptx('t1')] });
+    let release: () => void = () => {};
+    const orig = household.updateTransactions.bind(household);
+    household.updateTransactions = async (t) => {
+      await new Promise<void>((r) => { release = r; });
+      return orig(t);
+    };
+    fireEvent.change(screen.getByLabelText('大項目'), { target: { value: '食費' } });
+    fireEvent.click(screen.getByText('この費目にする'));
+    await waitFor(() => expect((screen.getByLabelText('支払者') as HTMLSelectElement).disabled).toBe(true));
+    expect((screen.getByLabelText('大項目') as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByLabelText('小項目') as HTMLSelectElement).disabled).toBe(true);
+    expect((screen.getByText('家計から外す') as HTMLButtonElement).disabled).toBe(true);
+    release();
+    await waitFor(() => expect((screen.getByLabelText('支払者') as HTMLSelectElement).disabled).toBe(false));
   });
 
   it('merchant text with html is rendered as text', async () => {
