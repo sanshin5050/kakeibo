@@ -48,7 +48,7 @@ async function setup(opts: { withCash?: boolean; rules?: Rule[]; failHouseholdOn
       <ManualEntry
         me={me} personal={d.p} household={d.h} repos={{ personal, household }}
         now={() => '2026-12-13T00:00:00.000Z'}
-        onDone={async () => { doneCount++; if (flags.reloadFails) return; setD({ p: await personal.load(), h: await household.load() }); }}
+        onDone={async () => { doneCount++; if (flags.reloadFails) return false; setD({ p: await personal.load(), h: await household.load() }); }}
       />
     );
   }
@@ -170,6 +170,18 @@ describe('ManualEntry defaults and exclusion', () => {
     fireEvent.click(screen.getByText('登録'));
     await waitFor(async () => expect((await household.load()).transactions.length).toBe(1));
     expect((await household.load()).transactions[0].excluded).toBe(true);
+  });
+
+  it('after a successful write whose reload fails, 登録 stays disabled until a reload succeeds', async () => {
+    const t = await setup({ reloadFails: true });
+    fill('1200', 'パン屋');
+    fireEvent.click(screen.getByText('登録'));
+    await screen.findByText('再読み込みしてからやり直してください');
+    expect((screen.getByRole('button', { name: '登録' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((await t.personal.load()).transactions).toHaveLength(1);
+    t.flags.reloadFails = false;
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: '登録' }) as HTMLButtonElement).disabled).toBe(false));
   });
 
   it('after a failed write the 登録 button stays disabled until a reload succeeds (no duplicate ids)', async () => {

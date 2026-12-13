@@ -1,5 +1,5 @@
 /** Shown after a failed write: the screen's data may be out of date, so writing again could duplicate ids. */
-export function StaleNotice({ onReload }: { onReload: () => Promise<void> }) {
+export function StaleNotice({ onReload }: { onReload: () => Promise<boolean | void> }) {
   return (
     <div>
       <p>再読み込みしてからやり直してください</p>

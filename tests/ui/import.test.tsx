@@ -74,7 +74,7 @@ async function setup(opts: { accounts?: Account[]; slow?: boolean; failHousehold
       <Import
         me={me} personal={d.p} household={d.h} repos={{ personal, household }}
         now={() => '2026-12-13T00:00:00.000Z'}
-        onDone={async () => { onDone(); if (flags.reloadFails) return; setD({ p: await personal.load(), h: await household.load() }); }}
+        onDone={async () => { onDone(); if (flags.reloadFails) return false; setD({ p: await personal.load(), h: await household.load() }); }}
       />
     );
   }
@@ -240,6 +240,18 @@ describe('Import screen', () => {
     expect(t.onDone).toHaveBeenCalledTimes(2);
     expect((await t.personal.load()).transactions).toHaveLength(3);
     await waitFor(() => expect(screen.getByText('追加').nextSibling?.textContent).toBe('0件'));
+  });
+
+  it('after a successful write whose reload fails, import is blocked until a reload succeeds', async () => {
+    const t = await setup({ reloadFails: true });
+    t.pick('a.csv', CARD_CSV);
+    await screen.findByText('追加');
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await screen.findByText('再読み込みしてからやり直してください');
+    expect((await t.personal.load()).transactions).toHaveLength(3);
+    t.flags.reloadFails = false;
+    fireEvent.click(screen.getByRole('button', { name: '再読み込み' }));
+    await waitFor(() => expect(screen.queryByText('再読み込みしてからやり直してください')).toBeNull());
   });
 
   it('saves the cutover date before the rows, so a failed row write keeps it', async () => {

@@ -157,6 +157,32 @@ describe('googleFetch', () => {
       expect(delays).toEqual([7000]);
     });
 
+    it('does not retry a POST on 5xx (the write may have been applied)', async () => {
+      const f = vi.fn().mockResolvedValue(res(503));
+      vi.stubGlobal('fetch', f);
+      const r = await googleFetch(active(), 'https://x/y', { method: 'POST' }, { sleep: async () => { throw new Error('no sleep'); } });
+      expect(r.status).toBe(503);
+      expect(f).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries a POST on 429 (rejected before processing)', async () => {
+      const f = vi.fn().mockResolvedValueOnce(res(429)).mockResolvedValueOnce(res(200));
+      vi.stubGlobal('fetch', f);
+      const r = await googleFetch(active(), 'https://x/y', { method: 'POST' }, { sleep: async () => {}, ...noJitter });
+      expect(r.status).toBe(200);
+      expect(f).toHaveBeenCalledTimes(2);
+    });
+
+    it('retries GET and PUT on 503', async () => {
+      for (const method of [undefined, 'GET', 'PUT']) {
+        const f = vi.fn().mockResolvedValueOnce(res(503)).mockResolvedValueOnce(res(200));
+        vi.stubGlobal('fetch', f);
+        const r = await googleFetch(active(), 'https://x/y', method ? { method } : undefined, { sleep: async () => {}, ...noJitter });
+        expect(r.status).toBe(200);
+        expect(f).toHaveBeenCalledTimes(2);
+      }
+    });
+
     it('does not retry other 4xx', async () => {
       const f = vi.fn().mockResolvedValue(res(403));
       vi.stubGlobal('fetch', f);

@@ -78,9 +78,10 @@ export interface AppState {
   /** Message to show in onboarding (e.g. unknown email). */
   notice: string | null;
   busy: boolean;
-  reload(): Promise<void>;
-  createHousehold(householdName: string, displayName: string): Promise<void>;
-  joinHousehold(): Promise<void>;
+  /** Resolves false when the reload failed (the data on screen may be stale). */
+  reload(): Promise<boolean>;
+  createHousehold(householdName: string, displayName: string): Promise<boolean>;
+  joinHousehold(): Promise<boolean>;
 }
 
 interface Loaded {
@@ -147,9 +148,10 @@ export function useAppState(s: AppServices): AppState {
   const ids = useRef<{ householdId: string; personalId: string } | null>(null);
   const started = useRef(false);
 
-  const guard = useCallback(async (fn: () => Promise<void>) => {
+  /** Runs fn; resolves true on success, false when it threw (the error is shown). */
+  const guard = useCallback(async (fn: () => Promise<void>): Promise<boolean> => {
     setBusy(true);
-    try { await fn(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+    try { await fn(); return true; } catch (e) { setError(e instanceof Error ? e.message : String(e)); return false; } finally { setBusy(false); }
   }, []);
 
   const finish = useCallback(async (householdId: string, personalId: string) => {

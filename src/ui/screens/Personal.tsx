@@ -14,7 +14,8 @@ export interface PersonalProps {
   household: HouseholdData;
   repos: { personal: PersonalRepo; household: HouseholdRepo };
   now: () => string;
-  onDone: () => Promise<void>;
+  /** Resolves false when the reload failed; undefined counts as success. */
+  onDone: () => Promise<boolean | void>;
 }
 
 const KIND_LABEL: Record<Kind, string> = { expense: '支出', income: '収入', transfer: '振替' };

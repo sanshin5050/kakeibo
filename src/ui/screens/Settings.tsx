@@ -14,7 +14,8 @@ export interface SettingsProps {
   repos: { personal: PersonalRepo; household: HouseholdRepo };
   share: (email: string) => Promise<void>;
   now: () => string;
-  onDone: () => Promise<void>;
+  /** Resolves false when the reload failed; undefined counts as success. */
+  onDone: () => Promise<boolean | void>;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+$/;

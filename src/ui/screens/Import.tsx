@@ -23,7 +23,8 @@ export interface ImportProps {
   household: HouseholdData;
   repos: { personal: PersonalRepo; household: HouseholdRepo };
   now: () => string;
-  onDone: () => Promise<void>;
+  /** Resolves false when the reload failed; undefined counts as success. */
+  onDone: () => Promise<boolean | void>;
 }
 
 function AddAccountForm({ def, me, members, onAdd }: {
@@ -217,7 +218,8 @@ export function Import(props: ImportProps) {
       });
       setMessage(`${loaded.fileName}: ${plan.toAdd.length}件を取り込みました`);
       finishFile();
-      await props.onDone();
+      // The writes succeeded; if the reload fails the props are stale, so block further writes.
+      if ((await props.onDone()) === false) setStale(true);
     } catch (e) {
       setError(`取り込みに失敗しました: ${e instanceof Error ? e.message : String(e)}`);
       setStale(true);

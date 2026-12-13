@@ -14,7 +14,8 @@ export interface HouseholdProps {
   household: HouseholdData;
   repos: { personal: PersonalRepo; household: HouseholdRepo };
   now: () => string;
-  onDone: () => Promise<void>;
+  /** Resolves false when the reload failed; undefined counts as success. */
+  onDone: () => Promise<boolean | void>;
 }
 
 type Prompt = { kind: 'category' | 'exclude'; keyword: string; major: string; minor: string };

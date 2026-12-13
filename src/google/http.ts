@@ -38,7 +38,7 @@ function retryDelay(res: Response, attempt: number, random: () => number): numbe
   return BASE_DELAY_MS * 2 ** attempt * (0.5 + 0.5 * random());
 }
 
-/** Sends the request; 429 and 5xx are retried with exponential backoff and jitter (max 4 attempts). */
+/** Sends the request; 429 is retried for any method, 5xx only for GET and PUT, with exponential backoff and jitter (max 4 attempts). */
 export async function googleFetch(
   auth: Auth, input: string, init?: RequestInit, opts: RetryOptions = {},
 ): Promise<Response> {
@@ -46,7 +46,9 @@ export async function googleFetch(
   const random = opts.random ?? Math.random;
   for (let attempt = 0; ; attempt++) {
     const res = await fetchOnce(auth, input, init);
-    const retryable = res.status === 429 || res.status >= 500;
+    // 5xx may follow a half-applied write, so only idempotent methods retry it; 429 is rejected before processing.
+    const method = (init?.method ?? 'GET').toUpperCase();
+    const retryable = res.status === 429 || (res.status >= 500 && (method === 'GET' || method === 'PUT'));
     if (!retryable || attempt >= MAX_ATTEMPTS - 1) return res;
     await sleep(retryDelay(res, attempt, random));
   }
