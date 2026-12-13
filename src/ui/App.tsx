@@ -1,6 +1,8 @@
 import { useState } from 'preact/hooks';
 import { TabBar, type Tab } from './components/TabBar';
 import { Household } from './screens/Household';
+import { ManualEntry } from './screens/ManualEntry';
+import { Personal } from './screens/Personal';
 import { Import } from './screens/Import';
 import { ReconnectBanner } from './ReconnectBanner';
 import { Onboarding } from './screens/Onboarding';
@@ -35,6 +37,16 @@ function Configured({ services }: { services: AppServices }) {
             />
           ) : tab === '家計' ? (
             <Household
+              me={state.me} personal={state.personal} household={state.household} repos={state.repos}
+              now={services.now} onDone={state.reload}
+            />
+          ) : tab === '自分' ? (
+            <Personal
+              me={state.me} personal={state.personal} household={state.household} repos={state.repos}
+              now={services.now} onDone={state.reload}
+            />
+          ) : tab === '入力' ? (
+            <ManualEntry
               me={state.me} personal={state.personal} household={state.household} repos={state.repos}
               now={services.now} onDone={state.reload}
             />

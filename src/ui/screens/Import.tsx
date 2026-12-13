@@ -22,7 +22,7 @@ export interface ImportProps {
   onDone: () => Promise<void>;
 }
 
-function newAccountId(): string {
+export function newAccountId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   return 'a_' + Array.from(bytes, (b) => (b % 36).toString(36)).join('');
 }

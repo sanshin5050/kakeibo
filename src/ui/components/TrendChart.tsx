@@ -6,7 +6,7 @@ const W = 600, H = 200, PAD = 24;
 
 export interface TrendRow { month: string; values: Record<string, number> }
 
-export function TrendChart({ rows, groups }: { rows: TrendRow[]; groups: Group[] }) {
+export function TrendChart({ rows, groups, label = '過去12か月の推移' }: { rows: TrendRow[]; groups: Group[]; label?: string }) {
   const keys = groups.map((g) => g.id);
   for (const r of rows) for (const k of Object.keys(r.values)) if (!keys.includes(k)) keys.push(k);
   const nameOf = new Map(groups.map((g) => [g.id, g.name]));
@@ -17,7 +17,7 @@ export function TrendChart({ rows, groups }: { rows: TrendRow[]; groups: Group[]
   const barW = slot * 0.7;
   return (
     <div>
-      <svg role="img" aria-label="過去12か月の推移" viewBox={`0 0 ${W} ${H}`} width="100%">
+      <svg role="img" aria-label={label} viewBox={`0 0 ${W} ${H}`} width="100%">
         {rows.map((r, i) => {
           let y = H - PAD;
           const x = PAD + i * slot + (slot - barW) / 2;

@@ -97,3 +97,12 @@ describe('rule 3: proxy entries pulled in', () => {
     expect(syncOnOpen('m1', [tx()], []).householdAdds).toHaveLength(1);
   });
 });
+
+describe('kind guard on newer household row', () => {
+  it('keeps household=false for a non-expense personal row', () => {
+    const p = tx({ kind: 'income', household: false, amount: 5000, updatedAt: '2026-12-01T00:00:00Z' });
+    const h = htx({ updatedAt: '2026-12-02T00:00:00Z', excluded: false });
+    const r = syncOnOpen('m1', [p], [h]);
+    expect(r.personalUpdates[0].household).toBe(false);
+  });
+});

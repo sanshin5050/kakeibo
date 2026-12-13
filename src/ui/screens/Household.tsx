@@ -107,7 +107,8 @@ export function Household({ me, personal, household, repos, now, onDone }: House
   const actions = (t: HouseholdTransaction) => t.excluded ? (
     <>
       <span>家計から外した</span>{' '}
-      <button type="button" disabled={busy} onClick={() => void mutate(t, { excluded: false }, { household: true })}>家計に戻す</button>
+      <button type="button" disabled={busy} onClick={() => void mutate(t, { excluded: false },
+        { household: personal.transactions.find((p) => p.id === t.id)?.kind === 'expense' })}>家計に戻す</button>
     </>
   ) : (
     <details>

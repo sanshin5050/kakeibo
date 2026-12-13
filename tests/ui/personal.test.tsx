@@ -1,0 +1,120 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { useState } from 'preact/hooks';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Personal } from '../../src/ui/screens/Personal';
+import { MemoryTableStore } from '../../src/store/memoryStore';
+import { ensureSchema } from '../../src/store/ensureSchema';
+import { HOUSEHOLD_SHEETS, PERSONAL_SHEETS } from '../../src/store/schema';
+import { HouseholdRepo, PersonalRepo, type HouseholdData, type PersonalData } from '../../src/store/repo';
+import type { Account, HouseholdTransaction, Member, Transaction } from '../../src/domain/types';
+import { toHousehold } from '../../src/store/sync';
+
+afterEach(cleanup);
+
+const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1' };
+
+function ptx(id: string, over: Partial<Transaction> = {}): Transaction {
+  return {
+    id, date: '2026-12-03', month: '2026-12', amount: -1280, accountId: 'a_1', payerId: 'm_1',
+    merchantRaw: 'ローソン', merchant: 'ローソン', major: '未分類', minor: '', kind: 'expense',
+    household: true, status: 'confirmed', classifiedBy: 'unclassified', source: 's', sourceRef: '',
+    dedupKey: id, memo: '', updatedAt: '2026-12-01T00:00:00.000Z', ...over,
+  };
+}
+const acct = (id: string, name: string): Account => ({
+  id, name, type: 'bank', ownerId: 'm_1', definitionId: '', primaryHolderId: 'm_1', cutoverDate: '', mfAliases: [],
+});
+
+async function setup(opts: { ptxs: Transaction[]; htxs?: HouseholdTransaction[] }) {
+  const pStore = new MemoryTableStore();
+  const hStore = new MemoryTableStore();
+  await ensureSchema(pStore, PERSONAL_SHEETS);
+  await ensureSchema(hStore, HOUSEHOLD_SHEETS);
+  const personal = new PersonalRepo(pStore);
+  const household = new HouseholdRepo(hStore);
+  await household.saveMembers([me]);
+  await household.saveGroups([{ id: 'g_1', name: '夫' }]);
+  await household.saveCategories([
+    { major: '食費', minors: ['コンビニ'], groupId: 'g_1' },
+    { major: '未分類', minors: [], groupId: '' },
+  ]);
+  await personal.saveAccounts([acct('a_1', '銀行A'), acct('a_2', '銀行B')]);
+  await personal.addBalances([
+    { accountId: 'a_1', date: '2026-11-30', balance: 100 },
+    { accountId: 'a_1', date: '2026-12-10', balance: 5000 },
+  ]);
+  await household.addTransactions(opts.htxs ?? []);
+  await personal.addTransactions(opts.ptxs);
+  const init = { p: await personal.load(), h: await household.load() };
+  function Harness() {
+    const [d, setD] = useState<{ p: PersonalData; h: HouseholdData }>(init);
+    return (
+      <Personal
+        me={me} personal={d.p} household={d.h} repos={{ personal, household }}
+        now={() => '2026-12-13T00:00:00.000Z'}
+        onDone={async () => { setD({ p: await personal.load(), h: await household.load() }); }}
+      />
+    );
+  }
+  render(<Harness />);
+  return { personal, household };
+}
+
+describe('Personal screen', () => {
+  it('return to household clears excluded', async () => {
+    const p = ptx('t1', { household: false });
+    const { personal, household } = await setup({
+      ptxs: [p], htxs: [{ ...toHousehold(p, 'm_1', 'm_1'), excluded: true }],
+    });
+    fireEvent.click(screen.getByText('家計に戻す'));
+    await waitFor(async () => expect((await household.load()).transactions[0].excluded).toBe(false));
+    const pp = (await personal.load()).transactions[0];
+    expect(pp.household).toBe(true);
+    expect((await household.load()).transactions[0].updatedAt).toBe(pp.updatedAt);
+  });
+
+  it('return to household adds a household row when missing', async () => {
+    const { personal, household } = await setup({ ptxs: [ptx('t1', { household: false })] });
+    fireEvent.click(screen.getByText('家計に戻す'));
+    await waitFor(async () => expect((await household.load()).transactions.length).toBe(1));
+    expect((await personal.load()).transactions[0].household).toBe(true);
+    expect((await household.load()).transactions[0]).toMatchObject({ id: 't1', ownerId: 'm_1', excluded: false });
+  });
+
+  it('kind change to income excludes the household row', async () => {
+    const p = ptx('t1');
+    const { personal, household } = await setup({ ptxs: [p], htxs: [toHousehold(p, 'm_1', 'm_1')] });
+    fireEvent.change(screen.getByLabelText('種別'), { target: { value: 'income' } });
+    await waitFor(async () => expect((await personal.load()).transactions[0].kind).toBe('income'));
+    const pp = (await personal.load()).transactions[0];
+    expect(pp.household).toBe(false);
+    const h = (await household.load()).transactions[0];
+    expect(h.excluded).toBe(true);
+    expect(h.updatedAt).toBe(pp.updatedAt);
+  });
+
+  it('category change updates both rows as manual', async () => {
+    const p = ptx('t1');
+    const { personal, household } = await setup({ ptxs: [p], htxs: [toHousehold(p, 'm_1', 'm_1')] });
+    fireEvent.change(screen.getByLabelText('大項目'), { target: { value: '食費' } });
+    fireEvent.click(screen.getByText('この費目にする'));
+    await waitFor(async () => expect((await personal.load()).transactions[0].major).toBe('食費'));
+    expect((await personal.load()).transactions[0].classifiedBy).toBe('manual');
+    expect((await household.load()).transactions[0]).toMatchObject({ major: '食費', classifiedBy: 'manual' });
+  });
+
+  it('shows summary, latest balance and no-balance account', async () => {
+    await setup({ ptxs: [
+      ptx('t1', { household: false, amount: -300 }),
+      ptx('t2', { amount: -700 }),
+      ptx('t3', { kind: 'income', household: false, amount: 9000 }),
+    ] });
+    expect(screen.getByText('収入 ¥9,000')).toBeTruthy();
+    expect(screen.getByText('支出 ¥1,000')).toBeTruthy();
+    expect(screen.getByText('家計分 ¥700')).toBeTruthy();
+    expect(screen.getByText('個人分 ¥300')).toBeTruthy();
+    expect(screen.getByText('銀行A ¥5,000（2026-12-10）')).toBeTruthy();
+    expect(screen.getByText('銀行B 残高なし')).toBeTruthy();
+    expect(within(screen.getByRole('img', { name: '過去12か月の収入・支出' }).parentElement!).getByText('収入')).toBeTruthy();
+  });
+});

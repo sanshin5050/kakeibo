@@ -1,0 +1,124 @@
+import { useMemo, useState } from 'preact/hooks';
+import type { HouseholdTransaction, Kind, Member, Transaction } from '../../domain/types';
+import { monthlyTrend, summarizePersonalMonth } from '../../domain/summary';
+import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '../../store/repo';
+import { toHousehold } from '../../store/sync';
+import { CategoryPicker } from '../components/CategoryPicker';
+import { TrendChart } from '../components/TrendChart';
+import { TxList, yen } from '../components/TxList';
+
+export interface PersonalProps {
+  me: Member;
+  personal: PersonalData;
+  household: HouseholdData;
+  repos: { personal: PersonalRepo; household: HouseholdRepo };
+  now: () => string;
+  onDone: () => Promise<void>;
+}
+
+const KIND_LABEL: Record<Kind, string> = { expense: '支出', income: '収入', transfer: '振替' };
+const TREND_GROUPS = [{ id: 'income', name: '収入' }, { id: 'expense', name: '支出' }];
+
+function shiftMonth(m: string, d: number): string {
+  const idx = Number(m.slice(0, 4)) * 12 + (Number(m.slice(5, 7)) - 1) + d;
+  return `${String(Math.floor(idx / 12)).padStart(4, '0')}-${String((idx % 12) + 1).padStart(2, '0')}`;
+}
+
+export function Personal({ me, personal, household, repos, now, onDone }: PersonalProps) {
+  const [month, setMonth] = useState(() => now().slice(0, 7));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const { transactions, accounts, balances } = personal;
+
+  const summary = useMemo(() => summarizePersonalMonth(month, transactions), [month, transactions]);
+  const trend = useMemo(() => {
+    const rows = transactions
+      .filter((t) => t.kind === 'income' || t.kind === 'expense')
+      .map((t) => ({ month: t.month, kind: t.kind, amount: t.kind === 'expense' ? -t.amount : t.amount }));
+    return monthlyTrend(rows, month, 12, (t) => t.kind);
+  }, [month, transactions]);
+
+  const latest = (accountId: string) => {
+    let best: { date: string; balance: number } | undefined;
+    for (const b of balances) if (b.accountId === accountId && (!best || b.date >= best.date)) best = b;
+    return best;
+  };
+
+  const items = transactions
+    .filter((t) => t.month === month)
+    .sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+
+  async function mutate(
+    t: Transaction, build: (at: string, h: HouseholdTransaction | undefined) => {
+      p: Partial<Transaction>; h?: Partial<HouseholdTransaction>; addHousehold?: boolean;
+    },
+  ) {
+    setError(null);
+    setBusy(true);
+    try {
+      const at = now();
+      const h = household.transactions.find((x) => x.id === t.id);
+      const r = build(at, h);
+      const next = { ...t, ...r.p, updatedAt: at };
+      await repos.personal.updateTransactions([next]);
+      if (h && r.h) await repos.household.updateTransactions([{ ...h, ...r.h, updatedAt: at }]);
+      else if (!h && r.addHousehold) await repos.household.addTransactions([toHousehold(next, me.id, me.id)]);
+      await onDone();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const changeKind = (t: Transaction, kind: Kind) => mutate(t, () => (
+    kind === 'expense' ? { p: { kind } } : { p: { kind, household: false }, h: { excluded: true } }
+  ));
+  const changeCategory = (t: Transaction, v: { major: string; minor: string }) => mutate(t, () => ({
+    p: { ...v, classifiedBy: 'manual' }, h: { ...v, classifiedBy: 'manual' },
+  }));
+  const restore = (t: Transaction) => mutate(t, () => ({ p: { household: true }, h: { excluded: false }, addHousehold: true }));
+
+  const actions = (t: Transaction) => (
+    <details>
+      <summary>変更</summary>
+      <select aria-label="種別" value={t.kind} disabled={busy}
+        onChange={(e) => void changeKind(t, (e.target as HTMLSelectElement).value as Kind)}>
+        {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+      </select>
+      <CategoryPicker categories={household.categories} disabled={busy} value={{ major: t.major, minor: t.minor }}
+        onChange={(v) => void changeCategory(t, v)} />
+      {t.kind === 'expense' && !t.household && (
+        <button type="button" disabled={busy} onClick={() => void restore(t)}>家計に戻す</button>
+      )}
+    </details>
+  );
+
+  return (
+    <section>
+      <div>
+        <button type="button" onClick={() => setMonth(shiftMonth(month, -1))}>前の月</button>
+        <strong>{month}</strong>
+        <button type="button" onClick={() => setMonth(shiftMonth(month, 1))}>次の月</button>
+      </div>
+      {error !== null && <p role="alert">{error}</p>}
+      <p>収入 {yen(summary.income)}</p>
+      <p>支出 {yen(summary.spent)}</p>
+      <p>家計分 {yen(summary.householdSpent)}</p>
+      <p>個人分 {yen(summary.personalSpent)}</p>
+      <h2>口座ごとの残高</h2>
+      <ul>
+        {accounts.filter((a) => a.ownerId === me.id).map((a) => {
+          const b = latest(a.id);
+          return <li key={a.id}>{b ? `${a.name} ${yen(b.balance)}（${b.date}）` : `${a.name} 残高なし`}</li>;
+        })}
+      </ul>
+      <h2>過去12か月の収入・支出</h2>
+      <TrendChart rows={trend} groups={TREND_GROUPS} label="過去12か月の収入・支出" />
+      <h2>明細</h2>
+      <TxList items={items} actions={actions} detail={(t) => (
+        <span>{KIND_LABEL[t.kind]}{t.kind === 'expense' && !t.household ? ' 家計外' : ''}</span>
+      )} />
+    </section>
+  );
+}
