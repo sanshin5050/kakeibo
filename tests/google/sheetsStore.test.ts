@@ -73,4 +73,36 @@ describe('SheetsTableStore requests', () => {
   it('columnLetters goes beyond Z', () => {
     expect([0, 25, 26, 27, 51, 52, 701, 702].map(columnLetters)).toEqual(['A', 'Z', 'AA', 'AB', 'AZ', 'BA', 'ZZ', 'AAA']);
   });
+
+  it('loads every sheet with one spreadsheets.get and one values:batchGet, then serves reads from memory', async () => {
+    const fake = makeFakeSheets();
+    const w = new SheetsTableStore('SS', fake.fetchFn);
+    await w.addSheet('a', ['id', 'x']);
+    await w.addSheet('b', ['id', 'y']);
+    await w.append('a', [{ id: '1', x: 'p' }]);
+    const s = new SheetsTableStore('SS', fake.fetchFn); // a fresh instance has an empty cache
+    fake.calls.length = 0;
+    expect(await s.listSheets()).toEqual(['a', 'b']);
+    expect(await s.readHeader('b')).toEqual(['id', 'y']);
+    expect(await s.readAll('a')).toEqual([['1', 'p']]);
+    expect(await s.readAll('b')).toEqual([]);
+    expect(fake.calls.map((c) => c.method)).toEqual(['GET', 'GET']);
+    expect(fake.calls[1].url).toContain('values:batchGet');
+  });
+
+  it('keeps the cache consistent across its own writes', async () => {
+    const fake = makeFakeSheets();
+    const s = new SheetsTableStore('SS', fake.fetchFn);
+    await s.addSheet('a', ['id', 'x']);
+    await s.listSheets();
+    await s.append('a', [{ id: '1', x: 'p' }]);
+    await s.append('a', [{ id: '2', x: 'q' }]);
+    expect(await s.readAll('a')).toEqual([['1', 'p'], ['2', 'q']]);
+    await s.updateById('a', 'id', [{ id: '1', x: 'z' }]);
+    expect(await s.readAll('a')).toEqual([['1', 'z'], ['2', 'q']]);
+    await s.deleteById('a', 'id', ['1']);
+    expect(await s.readAll('a')).toEqual([['2', 'q']]);
+    await s.setHeader('a', ['id', 'x', 'w']);
+    expect(await s.readHeader('a')).toEqual(['id', 'x', 'w']);
+  });
 });

@@ -115,4 +115,54 @@ describe('googleFetch', () => {
     expect(auth.token()).toBe('new');
     expect(authHeader(f.mock.calls[3])).toBe('Bearer new');
   });
+
+  describe('retry on 429 / 5xx', () => {
+    const active = () => { const x = setup(); x.respond({ access_token: 't', expires_in: 3600 }); return x.auth; };
+    const noJitter = { random: () => 1 };
+
+    it('retries 429 with exponential backoff and returns the success', async () => {
+      const f = vi.fn().mockResolvedValueOnce(res(429)).mockResolvedValueOnce(res(503)).mockResolvedValueOnce(res(200));
+      vi.stubGlobal('fetch', f);
+      const delays: number[] = [];
+      const r = await googleFetch(active(), 'https://x/y', undefined, { sleep: async (ms) => { delays.push(ms); }, ...noJitter });
+      expect(r.status).toBe(200);
+      expect(f).toHaveBeenCalledTimes(3);
+      expect(delays).toEqual([1000, 2000]);
+    });
+
+    it('applies jitter within 50%-100% of the backoff', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(res(500)).mockResolvedValueOnce(res(200)));
+      const delays: number[] = [];
+      await googleFetch(active(), 'https://x/y', undefined, { sleep: async (ms) => { delays.push(ms); }, random: () => 0 });
+      expect(delays).toEqual([500]);
+    });
+
+    it('gives up after 4 attempts and returns the last response', async () => {
+      const f = vi.fn().mockResolvedValue(res(429));
+      vi.stubGlobal('fetch', f);
+      const delays: number[] = [];
+      const r = await googleFetch(active(), 'https://x/y', undefined, { sleep: async (ms) => { delays.push(ms); }, ...noJitter });
+      expect(r.status).toBe(429);
+      expect(f).toHaveBeenCalledTimes(4);
+      expect(delays).toEqual([1000, 2000, 4000]);
+    });
+
+    it('honours Retry-After (seconds)', async () => {
+      const f = vi.fn()
+        .mockResolvedValueOnce(new Response('x', { status: 429, headers: { 'Retry-After': '7' } }))
+        .mockResolvedValueOnce(res(200));
+      vi.stubGlobal('fetch', f);
+      const delays: number[] = [];
+      await googleFetch(active(), 'https://x/y', undefined, { sleep: async (ms) => { delays.push(ms); }, ...noJitter });
+      expect(delays).toEqual([7000]);
+    });
+
+    it('does not retry other 4xx', async () => {
+      const f = vi.fn().mockResolvedValue(res(403));
+      vi.stubGlobal('fetch', f);
+      const r = await googleFetch(active(), 'https://x/y', undefined, { sleep: async () => { throw new Error('no sleep'); } });
+      expect(r.status).toBe(403);
+      expect(f).toHaveBeenCalledTimes(1);
+    });
+  });
 });

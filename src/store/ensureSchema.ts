@@ -8,9 +8,17 @@ import { CATEGORIES, SCHEMA_VERSION, SETTINGS, toRow } from './schema';
  * settings.schemaVersion if that key is missing.
  */
 export async function ensureSchema(store: TableStore, sheets: Record<string, string[]>): Promise<void> {
+  // Read everything first (one cached read for a Sheets store), then write.
   const existing = new Set(await store.listSheets());
+  const current = new Map<string, string[]>();
+  for (const name of Object.keys(sheets)) if (existing.has(name)) current.set(name, await store.readHeader(name));
+  const settingsRows = SETTINGS.name in sheets && existing.has(SETTINGS.name) ? await store.readAll(SETTINGS.name) : [];
+
+  const finalHeaders = new Map<string, string[]>();
   for (const [name, header] of Object.entries(sheets)) {
-    if (!existing.has(name)) {
+    const have = current.get(name);
+    if (!have) {
+      finalHeaders.set(name, header);
       await store.addSheet(name, header);
       if (name === CATEGORIES.name) {
         const rows = DEFAULT_MAJORS.map((major) => toRow(CATEGORIES, { major, minors: [], groupId: '' }));
@@ -18,15 +26,13 @@ export async function ensureSchema(store: TableStore, sheets: Record<string, str
       }
       continue;
     }
-    const current = await store.readHeader(name);
-    const missing = header.filter((h) => !current.includes(h));
-    if (missing.length > 0) await store.setHeader(name, [...current, ...missing]);
+    const missing = header.filter((h) => !have.includes(h));
+    finalHeaders.set(name, [...have, ...missing]);
+    if (missing.length > 0) await store.setHeader(name, [...have, ...missing]);
   }
   if (SETTINGS.name in sheets) {
-    const header = await store.readHeader(SETTINGS.name);
-    const k = header.indexOf('キー');
-    const rows = await store.readAll(SETTINGS.name);
-    if (!rows.some((r) => r[k] === 'schemaVersion')) {
+    const k = (finalHeaders.get(SETTINGS.name) as string[]).indexOf('キー');
+    if (!settingsRows.some((r) => r[k] === 'schemaVersion')) {
       await store.append(SETTINGS.name, [{ キー: 'schemaVersion', 値: String(SCHEMA_VERSION) }]);
     }
   }

@@ -27,6 +27,7 @@ export function makeFakeSheets(spreadsheetId = 'SS') {
   const calls: Call[] = [];
   let nextId = 1;
   let failWith: { status: number; message: string } | null = null;
+  let failOnCall: { n: number; f: { status: number; message: string } } | null = null;
 
   const json = (status: number, data: unknown) => new Response(JSON.stringify(data), { status });
   const find = (title: string) => {
@@ -58,6 +59,7 @@ export function makeFakeSheets(spreadsheetId = 'SS') {
     const method = init?.method ?? 'GET';
     const body = init?.body ? JSON.parse(init.body as string) : undefined;
     calls.push({ method, url, body });
+    if (failOnCall && calls.length === failOnCall.n) return json(failOnCall.f.status, { error: { message: failOnCall.f.message } });
     if (failWith) return json(failWith.status, { error: { message: failWith.message } });
     const u = new URL(url);
     const base = `/v4/spreadsheets/${spreadsheetId}`;
@@ -69,8 +71,9 @@ export function makeFakeSheets(spreadsheetId = 'SS') {
         if (req.addSheet) {
           const title = req.addSheet.properties.title;
           if (sheets.some((s) => s.title === title)) return json(400, { error: { message: 'already exists' } });
-          sheets.push({ id: nextId++, title, grid: [] });
-          replies.push({});
+          const id = nextId++;
+          sheets.push({ id, title, grid: [] });
+          replies.push({ addSheet: { properties: { sheetId: id, title } } });
         } else if (req.deleteDimension) {
           const d = req.deleteDimension.range;
           const s = sheets.find((x) => x.id === d.sheetId)!;
@@ -82,6 +85,16 @@ export function makeFakeSheets(spreadsheetId = 'SS') {
     }
     if (path === base) {
       return json(200, { sheets: sheets.map((s) => ({ properties: { sheetId: s.id, title: s.title } })) });
+    }
+    if (path === `${base}/values:batchGet`) {
+      const valueRanges = u.searchParams.getAll('ranges').map((raw) => {
+        const r = parseRange(raw);
+        const sh = find(r.sheet);
+        const slice = sh.grid.slice(r.r0, r.r1 + 1).map((row) => (row ?? []).slice(r.c0, r.c1 + 1));
+        const values = trimmed(slice);
+        return values.length ? { range: raw, values } : { range: raw };
+      });
+      return json(200, { valueRanges });
     }
     if (path === `${base}/values:batchUpdate`) {
       for (const d of body.data) write(parseRange(d.range), d.values);
@@ -108,5 +121,10 @@ export function makeFakeSheets(spreadsheetId = 'SS') {
     return json(404, { error: { message: `unhandled ${method} ${url}` } });
   };
 
-  return { fetchFn, calls, fail: (f: { status: number; message: string } | null) => { failWith = f; } };
+  return {
+    fetchFn, calls,
+    fail: (f: { status: number; message: string } | null) => { failWith = f; },
+    /** Fail only the n-th request counted from now (1 = the next one). */
+    failNth: (n: number, f: { status: number; message: string }) => { failOnCall = { n: calls.length + n, f }; },
+  };
 }

@@ -84,17 +84,24 @@ interface Loaded {
   repos: { personal: PersonalRepo; household: HouseholdRepo };
 }
 
-async function openBoth(s: AppServices, householdId: string, personalId: string) {
-  const hStore = s.openStore(householdId);
-  const pStore = s.openStore(personalId);
-  await ensureSchema(hStore, HOUSEHOLD_SHEETS);
-  await ensureSchema(pStore, PERSONAL_SHEETS);
-  return { household: new HouseholdRepo(hStore), personal: new PersonalRepo(pStore) };
+type Repos = { personal: PersonalRepo; household: HouseholdRepo };
+
+async function openPersonal(s: AppServices, personalId: string) {
+  const store = s.openStore(personalId);
+  await ensureSchema(store, PERSONAL_SHEETS);
+  const repo = new PersonalRepo(store);
+  return { repo, data: await repo.load() };
 }
 
-async function loadExisting(s: AppServices, householdId: string, personalId: string): Promise<Loaded> {
-  const repos = await openBoth(s, householdId, personalId);
-  let [personal, household] = [await repos.personal.load(), await repos.household.load()];
+async function openHousehold(s: AppServices, householdId: string) {
+  const store = s.openStore(householdId);
+  await ensureSchema(store, HOUSEHOLD_SHEETS);
+  const repo = new HouseholdRepo(store);
+  return { repo, data: await repo.load() };
+}
+
+/** Runs syncOnOpen on already-loaded data, writes its results and applies them in memory (no reload). */
+async function completeLoad(repos: Repos, personal: PersonalData, household: HouseholdData): Promise<Loaded> {
   const memberId = personal.settings.memberId;
   const me = household.members.find((m) => m.id === memberId);
   if (!me) throw new Error('家計ファイルにあなたのメンバー情報が見つかりません');
@@ -102,10 +109,21 @@ async function loadExisting(s: AppServices, householdId: string, personalId: str
   await repos.personal.updateTransactions(result.personalUpdates);
   await repos.personal.addTransactions(result.personalAdds);
   await repos.household.addTransactions(result.householdAdds);
-  if (result.personalUpdates.length + result.personalAdds.length + result.householdAdds.length > 0) {
-    [personal, household] = [await repos.personal.load(), await repos.household.load()];
-  }
-  return { me, personal, household, repos };
+  const updated = new Map(result.personalUpdates.map((t) => [t.id, t]));
+  return {
+    me, repos,
+    personal: {
+      ...personal,
+      transactions: [...personal.transactions.map((t) => updated.get(t.id) ?? t), ...result.personalAdds],
+    },
+    household: { ...household, transactions: [...household.transactions, ...result.householdAdds] },
+  };
+}
+
+async function loadExisting(s: AppServices, householdId: string, personalId: string): Promise<Loaded> {
+  const p = await openPersonal(s, personalId);
+  const h = await openHousehold(s, householdId);
+  return completeLoad({ personal: p.repo, household: h.repo }, p.data, h.data);
 }
 
 export function useAppState(s: AppServices): AppState {
@@ -123,8 +141,9 @@ export function useAppState(s: AppServices): AppState {
   }, []);
 
   const finish = useCallback(async (householdId: string, personalId: string) => {
+    const next = await loadExisting(s, householdId, personalId);
     ids.current = { householdId, personalId };
-    setLoaded(await loadExisting(s, householdId, personalId));
+    setLoaded(next);
     setPhase('ready');
   }, [s]);
 
@@ -134,16 +153,16 @@ export function useAppState(s: AppServices): AppState {
     const files = await s.findOwnFiles();
     // Skip incomplete personal files (left behind by an interrupted onboarding).
     for (const f of files.filter((x) => x.kind === 'personal')) {
-      const store = s.openStore(f.id);
-      await ensureSchema(store, PERSONAL_SHEETS);
-      const settings = (await new PersonalRepo(store).load()).settings;
-      if (settings.householdId && settings.memberId) {
+      const p = await openPersonal(s, f.id);
+      const { householdId, memberId } = p.data.settings;
+      if (householdId && memberId) {
         // Complete only if the household lists this member (else onboarding was interrupted).
-        const hStore = s.openStore(settings.householdId);
-        await ensureSchema(hStore, HOUSEHOLD_SHEETS);
-        const members = (await new HouseholdRepo(hStore).load()).members;
-        if (!members.some((m) => m.id === settings.memberId)) continue;
-        await finish(settings.householdId, f.id);
+        const h = await openHousehold(s, householdId);
+        if (!h.data.members.some((m) => m.id === memberId)) continue;
+        const next = await completeLoad({ personal: p.repo, household: h.repo }, p.data, h.data);
+        ids.current = { householdId, personalId: f.id };
+        setLoaded(next);
+        setPhase('ready');
         return;
       }
     }
@@ -170,7 +189,11 @@ export function useAppState(s: AppServices): AppState {
     const email = await s.myEmail();
     const hid = await s.createSpreadsheet('household', `家計簿（家計）- ${householdName}`);
     const pid = await s.createSpreadsheet('personal', `家計簿（個人）- ${displayName}`);
-    const repos = await openBoth(s, hid, pid);
+    const hStore = s.openStore(hid);
+    const pStore = s.openStore(pid);
+    await ensureSchema(hStore, HOUSEHOLD_SHEETS);
+    await ensureSchema(pStore, PERSONAL_SHEETS);
+    const repos = { household: new HouseholdRepo(hStore), personal: new PersonalRepo(pStore) };
     const group: Group = { id: randomId('g_'), name: displayName };
     const member: Member = { id: randomId('m_'), name: displayName, email, groupId: group.id };
     // Personal settings first: a file without them is skipped on the next start.
