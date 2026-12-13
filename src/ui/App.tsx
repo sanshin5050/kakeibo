@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
-import { TabBar, type Tab } from './components/TabBar';
+import { Shell } from './components/Shell';
+import type { Tab } from './components/TabBar';
 import { Household } from './screens/Household';
 import { ManualEntry } from './screens/ManualEntry';
 import { Personal } from './screens/Personal';
@@ -15,7 +16,7 @@ function Configured({ services }: { services: AppServices }) {
   const [tab, setTab] = useState<Tab>('家計');
   return (
     <main class="app">
-      <h1 class="app-title">家計簿</h1>
+      {phase !== 'ready' && <h1 class="app-title">家計簿</h1>}
       {phase !== 'signedOut' && <ReconnectBanner auth={services.auth} />}
       {state.error !== null && (
         <div role="alert" class="alert">
@@ -24,14 +25,12 @@ function Configured({ services }: { services: AppServices }) {
         </div>
       )}
       {phase === 'signedOut' && (
-        <button type="button" onClick={() => services.auth.signIn()}>Googleでログイン</button>
+        <button type="button" class="primary" onClick={() => services.auth.signIn()}>Googleでログイン</button>
       )}
       {phase === 'loading' && state.error === null && <p>読み込み中…</p>}
       {phase === 'onboarding' && <Onboarding state={state} />}
       {phase === 'ready' && state.me && state.household && state.personal && state.repos && (
-        <div class="layout">
-          <div class="content">
-          <p class="who">{state.household.settings.householdName ?? ''} / {state.me.name}</p>
+        <Shell who={`${state.household.settings.householdName ?? ''} / ${state.me.name}`} tab={tab} onTab={setTab}>
           {tab === '取り込み' ? (
             <Import
               me={state.me} personal={state.personal} household={state.household} repos={state.repos}
@@ -59,9 +58,7 @@ function Configured({ services }: { services: AppServices }) {
               now={services.now} onDone={state.reload}
             />
           )}
-          </div>
-          <TabBar tab={tab} onChange={setTab} />
-        </div>
+        </Shell>
       )}
     </main>
   );

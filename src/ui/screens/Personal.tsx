@@ -6,6 +6,8 @@ import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '.
 import { toHousehold } from '../../store/sync';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { TrendChart } from '../components/TrendChart';
+import { CategoryMeter } from '../components/CategoryMeter';
+import { MonthBar } from '../components/MonthBar';
 import { TxList, yen } from '../components/TxList';
 
 export interface PersonalProps {
@@ -21,11 +23,6 @@ export interface PersonalProps {
 const KIND_LABEL: Record<Kind, string> = { expense: '支出', income: '収入', transfer: '振替' };
 const TREND_GROUPS = [{ id: 'income', name: '収入' }, { id: 'expense', name: '支出' }];
 
-function shiftMonth(m: string, d: number): string {
-  const idx = Number(m.slice(0, 4)) * 12 + (Number(m.slice(5, 7)) - 1) + d;
-  return `${String(Math.floor(idx / 12)).padStart(4, '0')}-${String((idx % 12) + 1).padStart(2, '0')}`;
-}
-
 export function Personal({ me, personal, household, repos, now, onDone }: PersonalProps) {
   const [month, setMonth] = useState(() => localDate(now()).slice(0, 7));
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +35,12 @@ export function Personal({ me, personal, household, repos, now, onDone }: Person
       .filter((t) => t.kind === 'income' || t.kind === 'expense')
       .map((t) => ({ month: t.month, kind: t.kind, amount: t.kind === 'expense' ? -t.amount : t.amount }));
     return monthlyTrend(rows, month, 12, (t) => t.kind);
+  }, [month, transactions]);
+
+  const byMajor = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const t of transactions) if (t.month === month && t.kind === 'expense') m.set(t.major, (m.get(t.major) ?? 0) - t.amount);
+    return [...m].filter(([, v]) => v > 0).map(([major, spent]) => ({ major, spent })).sort((a, b) => b.spent - a.spent);
   }, [month, transactions]);
 
   const latest = (accountId: string) => {
@@ -84,8 +87,7 @@ export function Personal({ me, personal, household, repos, now, onDone }: Person
   const restore = (t: Transaction) => mutate(t, () => ({ p: { household: true }, h: { excluded: false }, addHousehold: true }));
 
   const actions = (t: Transaction) => (
-    <details>
-      <summary>変更</summary>
+    <div class="edit">
       <select aria-label="種別" value={t.kind} disabled={busy}
         onChange={(e) => void changeKind(t, (e.target as HTMLSelectElement).value as Kind)}>
         {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
@@ -95,37 +97,57 @@ export function Personal({ me, personal, household, repos, now, onDone }: Person
       {t.kind === 'expense' && !t.household && (
         <button type="button" disabled={busy} onClick={() => void restore(t)}>家計に戻す</button>
       )}
-    </details>
+    </div>
   );
 
+  const balance = summary.income - summary.spent;
   return (
     <section class="two-col">
       <div class="col-main">
-      <div class="month-nav">
-        <button type="button" onClick={() => setMonth(shiftMonth(month, -1))}>前の月</button>
-        <strong>{month}</strong>
-        <button type="button" onClick={() => setMonth(shiftMonth(month, 1))}>次の月</button>
+        <MonthBar month={month} onChange={setMonth} />
+        {error !== null && <p role="alert">{error}</p>}
+        <div class="card">
+          <div class="stats">
+            <div class="stat"><span class="muted"><i class="mark good" aria-hidden="true" />収入</span><span class="num">+{yen(summary.income)}</span></div>
+            <div class="stat"><span class="muted"><i class="mark" aria-hidden="true" />支出</span><span class="num">{yen(summary.spent)}</span></div>
+            <div class="stat"><span class="muted"><i class="mark none" aria-hidden="true" />収支</span><span class="num">{balance < 0 ? `−${yen(-balance)}` : `+${yen(balance)}`}</span></div>
+          </div>
+          <p class="meter-sub">
+            <span>家計分 <span class="num">{yen(summary.householdSpent)}</span></span>
+            {' ・ '}
+            <span>個人分 <span class="num">{yen(summary.personalSpent)}</span></span>
+          </p>
+        </div>
+        <div class="card">
+          <h2>口座</h2>
+          <ul class="acct-list">
+            {accounts.filter((a) => a.ownerId === me.id).map((a) => {
+              const b = latest(a.id);
+              return (
+                <li key={a.id} class="acct">
+                  <span class="acct-name">{a.name}</span>
+                  <span class="num">{b ? yen(b.balance) : '残高なし'}</span>
+                  {b && <span class="meter-sub acct-date">{b.date} 時点</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+        <div class="card">
+          <h2>費目別</h2>
+          <CategoryMeter rows={byMajor} total={summary.spent} categories={household.categories}
+            active={null} />
+        </div>
+        <div class="card">
+          <h2>推移</h2>
+          <TrendChart rows={trend} groups={TREND_GROUPS} label={(n) => `過去${n}か月の収入・支出`} />
+        </div>
       </div>
-      {error !== null && <p role="alert">{error}</p>}
-      <p>収入 {yen(summary.income)}</p>
-      <p>支出 {yen(summary.spent)}</p>
-      <p>家計分 {yen(summary.householdSpent)}</p>
-      <p>個人分 {yen(summary.personalSpent)}</p>
-      <h2>口座ごとの残高</h2>
-      <ul>
-        {accounts.filter((a) => a.ownerId === me.id).map((a) => {
-          const b = latest(a.id);
-          return <li key={a.id}>{b ? `${a.name} ${yen(b.balance)}（${b.date}）` : `${a.name} 残高なし`}</li>;
-        })}
-      </ul>
-      <h2>過去12か月の収入・支出</h2>
-      <TrendChart rows={trend} groups={TREND_GROUPS} label="過去12か月の収入・支出" />
-      </div>
-      <div class="col-side">
-      <h2>明細</h2>
-      <TxList items={items} actions={actions} detail={(t) => (
-        <span>{KIND_LABEL[t.kind]}{t.kind === 'expense' && !t.household ? ' 家計外' : ''}</span>
-      )} />
+      <div class="col-side card">
+        <div class="card-head"><h2>明細</h2></div>
+        <TxList items={items} categories={household.categories} actions={actions} detail={(t) => (
+          <>{KIND_LABEL[t.kind]}{t.kind === 'expense' && !t.household ? <> <span class="badge">家計外</span></> : ''}</>
+        )} />
       </div>
     </section>
   );

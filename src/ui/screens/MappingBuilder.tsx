@@ -77,6 +77,7 @@ export function MappingBuilder({ rows, existing, onSaved, onCancel }: MappingBui
     <div>
       <h3>列を自分で対応付ける</h3>
       <p>見出しの行をタップして選び、列ごとの役割を選んでください。</p>
+      <div class="table-scroll">
       <table>
         <thead>
           <tr>
@@ -105,6 +106,7 @@ export function MappingBuilder({ rows, existing, onSaved, onCancel }: MappingBui
           ))}
         </tbody>
       </table>
+      </div>
       {dup !== undefined && <p role="alert">{`「${dup}」は1つの列にだけ選べます。`}</p>}
       {emptyHeader && <p role="alert">見出しが空の列は使えません。</p>}
       {dupHeader && !emptyHeader && <p role="alert">同じ見出しの列が複数あります。別の行を見出しにするか、その列を「使わない」にしてください</p>}
@@ -122,19 +124,19 @@ export function MappingBuilder({ rows, existing, onSaved, onCancel }: MappingBui
       {!requiredOk && <p>利用日・利用先と、金額（または出金・入金）の列を選んでください。</p>}
       {valid && (
         <div>
-          <table>
+          <div class="table-scroll"><table>
             <thead><tr><th>日付</th><th>利用先</th><th>金額</th></tr></thead>
             <tbody>
               {parsed.slice(0, PREVIEW_ROWS).map((p) => (
                 <tr key={p.rowNumber}><td>{p.date}</td><td>{p.merchantRaw}</td><td>{p.amount}</td></tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           {!readable && <p role="alert">日付や金額を読めない行が半分以上あります。列の選び方を見直してください。</p>}
         </div>
       )}
       <button type="button" disabled={!canSave}
-        onClick={() => onSaved({ ...draft, id: randomId('custom_') })}>保存</button>
+        class="primary" onClick={() => onSaved({ ...draft, id: randomId('custom_') })}>保存</button>
       <button type="button" onClick={onCancel}>やめる</button>
     </div>
   );

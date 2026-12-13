@@ -6,7 +6,10 @@ import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '.
 import { BudgetBars } from '../components/BudgetBars';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { TrendChart } from '../components/TrendChart';
+import { CategoryMeter } from '../components/CategoryMeter';
+import { MonthBar } from '../components/MonthBar';
 import { TxList, yen } from '../components/TxList';
+import { diffLabel, shiftMonth } from '../view';
 
 export interface HouseholdProps {
   me: Member;
@@ -19,11 +22,6 @@ export interface HouseholdProps {
 }
 
 type Prompt = { kind: 'category' | 'exclude'; keyword: string; major: string; minor: string };
-
-function shiftMonth(m: string, d: number): string {
-  const idx = Number(m.slice(0, 4)) * 12 + (Number(m.slice(5, 7)) - 1) + d;
-  return `${String(Math.floor(idx / 12)).padStart(4, '0')}-${String((idx % 12) + 1).padStart(2, '0')}`;
-}
 
 function learnRule(rules: Rule[], p: Prompt): Rule[] {
   const i = rules.findIndex((r) => r.match === 'equals' && r.keyword === p.keyword && r.accountId === '');
@@ -44,6 +42,7 @@ function learnRule(rules: Rule[], p: Prompt): Rule[] {
 export function Household({ me, personal, household, repos, now, onDone }: HouseholdProps) {
   const [month, setMonth] = useState(() => localDate(now()).slice(0, 7));
   const [onlyUnclassified, setOnlyUnclassified] = useState(false);
+  const [majorFilter, setMajorFilter] = useState<string | null>(null);
   const [showExcluded, setShowExcluded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,6 +54,10 @@ export function Household({ me, personal, household, repos, now, onDone }: House
 
   const summary = useMemo(
     () => summarizeHouseholdMonth(month, transactions, members, groups, categories, budgets, defaultGroupId),
+    [month, transactions, members, groups, categories, budgets, defaultGroupId],
+  );
+  const prevTotal = useMemo(
+    () => summarizeHouseholdMonth(shiftMonth(month, -1), transactions, members, groups, categories, budgets, defaultGroupId).total,
     [month, transactions, members, groups, categories, budgets, defaultGroupId],
   );
   const trend = useMemo(() => {
@@ -69,6 +72,7 @@ export function Household({ me, personal, household, repos, now, onDone }: House
     .filter((t) => t.month === month)
     .filter((t) => (t.excluded ? showExcluded : true))
     .filter((t) => !onlyUnclassified || (!t.excluded && t.major === '未分類'))
+    .filter((t) => majorFilter === null || t.major === majorFilter)
     .sort((a, b) => (a.date !== b.date ? (a.date < b.date ? 1 : -1) : a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 
   async function mutate(
@@ -108,13 +112,12 @@ export function Household({ me, personal, household, repos, now, onDone }: House
 
   const actions = (t: HouseholdTransaction) => t.excluded ? (
     <>
-      <span>家計から外した</span>{' '}
+      <span class="muted">家計から外した</span>
       <button type="button" disabled={busy} onClick={() => void mutate(t, { excluded: false },
         { household: personal.transactions.find((p) => p.id === t.id)?.kind === 'expense' })}>家計に戻す</button>
     </>
   ) : (
-    <details>
-      <summary>変更</summary>
+    <div class="edit">
       <CategoryPicker categories={categories} disabled={busy} value={{ major: t.major, minor: t.minor }}
         onChange={(v) => void mutate(t, { ...v, classifiedBy: 'manual' }, { ...v, classifiedBy: 'manual' },
           { kind: 'category', keyword: t.merchant, ...v })} />
@@ -124,52 +127,76 @@ export function Household({ me, personal, household, repos, now, onDone }: House
       </select>
       <button type="button" disabled={busy} onClick={() => void mutate(t, { excluded: true }, { household: false },
         { kind: 'exclude', keyword: t.merchant, major: t.major, minor: t.minor })}>家計から外す</button>
-    </details>
+    </div>
   );
+
+  const pickMajor = (major: string) => {
+    if (major === '未分類') {
+      setMajorFilter(null);
+      setOnlyUnclassified(!onlyUnclassified);
+    } else {
+      setOnlyUnclassified(false);
+      setMajorFilter(majorFilter === major ? null : major);
+    }
+  };
+  const clearFilter = () => { setOnlyUnclassified(false); setMajorFilter(null); };
+  const activeFilter = onlyUnclassified ? '未分類' : majorFilter;
 
   return (
     <section class="two-col">
       <div class="col-main">
-      <div class="month-nav">
-        <button type="button" onClick={() => setMonth(shiftMonth(month, -1))}>前の月</button>
-        <strong>{month}</strong>
-        <button type="button" onClick={() => setMonth(shiftMonth(month, 1))}>次の月</button>
-      </div>
-      {error !== null && <p role="alert">{error}</p>}
-      <p class="total money">支出合計 {yen(summary.total)}</p>
-      <BudgetBars groups={groups} summaries={summary.groups} />
-      {summary.crossPayments.map((c) => (
-        <p key={`${c.payerGroupId}-${c.ownerGroupId}`}>
-          {`${groupName(c.payerGroupId)}が${groupName(c.ownerGroupId)}の分を立て替え ${yen(c.amount)}`}
-        </p>
-      ))}
-      <h2>大項目別</h2>
-      <ul>
-        {summary.byMajor.map((m) => <li key={m.major}>{m.major} {yen(m.spent)}</li>)}
-      </ul>
-      {summary.unclassified > 0 && (
-        <button type="button" onClick={() => setOnlyUnclassified(true)}>{`未分類 ${summary.unclassified}件`}</button>
-      )}
-      {onlyUnclassified && <button type="button" onClick={() => setOnlyUnclassified(false)}>すべて表示</button>}
-      <h2>過去12か月の推移</h2>
-      <TrendChart rows={trend} groups={groups} />
-      </div>
-      <div class="col-side">
-      <h2>明細</h2>
-      <label>
-        <input type="checkbox" checked={showExcluded} onChange={(e) => setShowExcluded((e.target as HTMLInputElement).checked)} />
-        外した明細も表示
-      </label>
-      {prompt !== null && (
-        <div role="group" aria-label="ルールの学習">
-          <p>{prompt.kind === 'category' ? 'この店は次回からこの費目にする' : 'この店は次回から家計に載せない'}</p>
-          <button type="button" disabled={busy} onClick={() => void answer(true)}>はい</button>
-          <button type="button" disabled={busy} onClick={() => void answer(false)}>いいえ</button>
+        <MonthBar month={month} onChange={(m) => { setMonth(m); clearFilter(); }} />
+        {error !== null && <p role="alert">{error}</p>}
+        <div class="card summary">
+          <div class="muted">今月の支出</div>
+          <div class="big num">{yen(summary.total)}</div>
+          <div class="muted num">先月 {yen(prevTotal)}（{diffLabel(summary.total, prevTotal, yen)}）</div>
         </div>
-      )}
-      <TxList items={items} actions={actions} detail={(t) => (
-        <span>{memberName(t.payerId)}{t.ownerId !== t.payerId ? `（${memberName(t.ownerId)}の明細）` : ''}</span>
-      )} />
+        <div class="card">
+          <h2>予算</h2>
+          <BudgetBars groups={groups} summaries={summary.groups} />
+          {summary.crossPayments.map((c) => (
+            <p key={`${c.payerGroupId}-${c.ownerGroupId}`} class="meter-sub">
+              {`${groupName(c.payerGroupId)}が${groupName(c.ownerGroupId)}の分を立て替え ${yen(c.amount)}`}
+            </p>
+          ))}
+        </div>
+        <div class="card">
+          <h2>費目別</h2>
+          <CategoryMeter rows={summary.byMajor} total={summary.total} categories={categories}
+            active={activeFilter} onPick={pickMajor} />
+        </div>
+        <div class="card">
+          <h2>推移</h2>
+          <TrendChart rows={trend} groups={groups} label={(n) => `過去${n}か月の推移`} />
+        </div>
+      </div>
+      <div class="col-side card">
+        <div class="card-head">
+          <h2>明細</h2>
+          <label class="toggle">
+            <input type="checkbox" checked={showExcluded} onChange={(e) => setShowExcluded((e.target as HTMLInputElement).checked)} />
+            外した明細も表示
+          </label>
+        </div>
+        {activeFilter !== null && (
+          <div class="chip">
+            <span>{activeFilter}で絞り込み</span>
+            <button type="button" aria-label="絞り込みを解除" onClick={clearFilter}>×</button>
+          </div>
+        )}
+        {prompt !== null && (
+          <div role="group" aria-label="ルールの学習" class="callout">
+            <p>{prompt.kind === 'category' ? 'この店は次回からこの費目にする' : 'この店は次回から家計に載せない'}</p>
+            <div class="row">
+              <button type="button" class="primary" disabled={busy} onClick={() => void answer(true)}>はい</button>
+              <button type="button" disabled={busy} onClick={() => void answer(false)}>いいえ</button>
+            </div>
+          </div>
+        )}
+        <TxList items={items} categories={categories} actions={actions} detail={(t) => (
+          <>{memberName(t.payerId)}{t.ownerId !== t.payerId ? `（${memberName(t.ownerId)}の明細）` : ''}</>
+        )} />
       </div>
     </section>
   );

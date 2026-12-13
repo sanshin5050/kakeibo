@@ -258,7 +258,7 @@ export function Import(props: ImportProps) {
   return (
     <section onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); takeFiles(e.dataTransfer?.files); }}>
       <h2>取り込み</h2>
-      <label>ファイルを選ぶ
+      <label class="dropzone">ファイルを選ぶ
         <input type="file" accept=".csv,text/csv" multiple
           onChange={(e) => { const i = e.target as HTMLInputElement; takeFiles(i.files); }} />
       </label>
@@ -307,7 +307,7 @@ export function Import(props: ImportProps) {
           )}
           {result && <Preview plan={result.plan} />}
           {def && (
-            <button type="button" disabled={!canImport} onClick={() => void commit()}>取り込む</button>
+            <button type="button" class="primary" disabled={!canImport} onClick={() => void commit()}>取り込む</button>
           )}
           <button type="button" disabled={running} onClick={finishFile}>このファイルをやめる</button>
         </div>

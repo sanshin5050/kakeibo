@@ -70,11 +70,9 @@ async function clickYes() {
 describe('Household screen', () => {
   it('shows group budget bars', async () => {
     await setup({ htxs: [htx('t1', { major: '食費', amount: -2500 }), htx('t2', { major: '日用品', amount: -800, payerId: 'm_1' })] });
-    expect(screen.getByText('2026-12')).toBeTruthy();
-    expect(screen.getByText('予算 ¥10,000')).toBeTruthy();
-    expect(screen.getByText('使った額 ¥2,500')).toBeTruthy();
-    expect(screen.getByText('残り ¥7,500')).toBeTruthy();
-    expect(screen.getByText('消化率 25%')).toBeTruthy();
+    expect(screen.getByText('2026年12月')).toBeTruthy();
+    expect(screen.getByText('¥2,500 / ¥10,000')).toBeTruthy();
+    expect(screen.getByText('残り ¥7,500・消化率 25%')).toBeTruthy();
     expect(screen.getByText('予算なし')).toBeTruthy();
     expect(screen.getByText('夫が妻の分を立て替え ¥800')).toBeTruthy();
     expect(screen.getByLabelText('過去12か月の推移')).toBeTruthy();
@@ -83,8 +81,8 @@ describe('Household screen', () => {
   it('switches month', async () => {
     await setup({ htxs: [htx('t1', { month: '2026-11', date: '2026-11-02', merchantRaw: '先月の店' })] });
     expect(screen.queryByText('先月の店')).toBeNull();
-    fireEvent.click(screen.getByText('前の月'));
-    expect(screen.getByText('2026-11')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('前の月'));
+    expect(screen.getByText('2026年11月')).toBeTruthy();
     expect(screen.getByText('先月の店')).toBeTruthy();
   });
 
@@ -178,9 +176,9 @@ describe('Household screen', () => {
 
   it('filters to unclassified', async () => {
     await setup({ htxs: [htx('t1'), htx('t2', { major: '食費', merchantRaw: 'ごはん屋', merchant: 'ごはん屋' })] });
-    fireEvent.click(screen.getByText('未分類 1件'));
+    fireEvent.click(screen.getByLabelText('未分類で絞り込み'));
     expect(screen.queryByText('ごはん屋')).toBeNull();
-    fireEvent.click(screen.getByText('すべて表示'));
+    fireEvent.click(screen.getByLabelText('絞り込みを解除'));
     expect(screen.getByText('ごはん屋')).toBeTruthy();
   });
 

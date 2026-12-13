@@ -27,7 +27,7 @@ export interface MfMappingProps {
 export function MfMapping(p: MfMappingProps) {
   return (
     <div>
-      <table>
+      <table class="stack">
         <thead><tr><th>保有金融機関</th><th>口座</th></tr></thead>
         <tbody>
           {p.institutions.map((inst) => (

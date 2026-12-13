@@ -124,7 +124,7 @@ function AccountsSection({ me, personal, members, repos, ctl }: {
         </label>
       )}
       <label>切替日 <input type="date" value={f.cutoverDate} disabled={ctl.busy} onInput={(e) => setF({ ...f, cutoverDate: val(e) })} /></label>
-      <button type="button" disabled={ctl.busy} onClick={submit}>{editing === null ? '追加' : '保存'}</button>
+      <button type="button" disabled={ctl.busy} class="primary" onClick={submit}>{editing === null ? '追加' : '保存'}</button>
       {editing !== null && (
         <button type="button" disabled={ctl.busy} onClick={() => { setEditing(null); setF(blank); }}>やめる</button>
       )}
@@ -207,7 +207,7 @@ function MembersSection({ me, members, groups, isRep, repos, share, ctl, onRemov
                 <button type="button" disabled={ctl.busy || m.id === me.id || members.length <= 1}
                   onClick={() => setConfirming(m.id)}>外す</button>
                 {confirming === m.id && (
-                  <button type="button" disabled={ctl.busy} onClick={() => remove(m)}>本当に外す</button>
+                  <button type="button" disabled={ctl.busy} class="danger" onClick={() => remove(m)}>本当に外す</button>
                 )}
               </>
             ) : (
@@ -221,7 +221,7 @@ function MembersSection({ me, members, groups, isRep, repos, share, ctl, onRemov
           <label>表示名 <input value={name} disabled={ctl.busy} onInput={(e) => setName(val(e))} /></label>
           <label>メールアドレス <input type="email" value={email} disabled={ctl.busy} onInput={(e) => setEmail(val(e))} /></label>
           <label>担当グループ <GroupSelect label="担当グループ" value={groupId} groups={groups} disabled={ctl.busy} onChange={setGroupId} /></label>
-          <button type="button" disabled={ctl.busy} onClick={add}>追加</button>
+          <button type="button" class="primary" disabled={ctl.busy} onClick={add}>追加</button>
         </div>
       ) : (
         <p>メンバーの変更は家計の代表だけができます</p>
@@ -262,7 +262,7 @@ function GroupsSection({ groups, repos, ctl }: { groups: Group[]; repos: Setting
         ))}
       </ul>
       <label>新しいグループ名 <input value={name} disabled={ctl.busy} onInput={(e) => setName(val(e))} /></label>
-      <button type="button" disabled={ctl.busy} onClick={add}>追加</button>
+      <button type="button" class="primary" disabled={ctl.busy} onClick={add}>追加</button>
     </section>
   );
 }
@@ -346,7 +346,7 @@ function BudgetSection({ month0, groups, budgets, repos, ctl }: {
   return (
     <section>
       <h2>予算</h2>
-      <div>
+      <div class="row month-row">
         <button type="button" disabled={ctl.busy} onClick={() => setMonth(shiftMonth(month, -1))}>前の月</button>
         <strong>{month}</strong>
         <button type="button" disabled={ctl.busy} onClick={() => setMonth(shiftMonth(month, 1))}>次の月</button>
@@ -357,7 +357,7 @@ function BudgetSection({ month0, groups, budgets, repos, ctl }: {
             onInput={(e) => setDraft({ ...draft, [g.id]: val(e) })} />
         </label>
       ))}
-      <button type="button" disabled={ctl.busy} onClick={save}>保存</button>
+      <button type="button" class="primary" disabled={ctl.busy} onClick={save}>保存</button>
       <button type="button" disabled={ctl.busy} onClick={copyLast}>先月と同じ</button>
     </section>
   );
@@ -427,7 +427,7 @@ function RulesSection({ rules, categories, accounts, repos, ctl }: {
             {r.excludeFromHousehold && ' / 家計に載せない'}{' '}
             <button type="button" disabled={ctl.busy || i === 0} onClick={() => move(i, -1)}>上へ</button>
             <button type="button" disabled={ctl.busy || i === sorted.length - 1} onClick={() => move(i, 1)}>下へ</button>
-            <button type="button" disabled={ctl.busy} onClick={() => remove(r)}>削除</button>
+            <button type="button" disabled={ctl.busy} class="danger" onClick={() => remove(r)}>削除</button>
           </li>
         ))}
       </ul>
@@ -449,7 +449,7 @@ function RulesSection({ rules, categories, accounts, repos, ctl }: {
         <input type="checkbox" checked={exclude} disabled={ctl.busy} onChange={(e) => setExclude((e.target as HTMLInputElement).checked)} />
         家計に載せない
       </label>
-      <button type="button" disabled={ctl.busy} onClick={add}>追加</button>
+      <button type="button" class="primary" disabled={ctl.busy} onClick={add}>追加</button>
     </section>
   );
 }
@@ -470,7 +470,7 @@ function DefinitionsSection({ personal, repos, ctl }: { personal: PersonalData; 
         {custom.map((d) => (
           <li key={d.id}>
             {d.name}{' '}
-            <button type="button" disabled={ctl.busy} onClick={() => del(d.id)}>削除</button>
+            <button type="button" disabled={ctl.busy} class="danger" onClick={() => del(d.id)}>削除</button>
           </li>
         ))}
       </ul>

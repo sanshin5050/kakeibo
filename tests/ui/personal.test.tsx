@@ -106,12 +106,12 @@ describe('Personal screen', () => {
       ptx('t2', { amount: -700 }),
       ptx('t3', { kind: 'income', household: false, amount: 9000 }),
     ] });
-    expect(screen.getByText('収入 ¥9,000')).toBeTruthy();
-    expect(screen.getByText('支出 ¥1,000')).toBeTruthy();
-    expect(screen.getByText('家計分 ¥700')).toBeTruthy();
-    expect(screen.getByText('個人分 ¥300')).toBeTruthy();
-    expect(screen.getByText('銀行A ¥5,000（2026-12-10）')).toBeTruthy();
-    expect(screen.getByText('銀行B 残高なし')).toBeTruthy();
+    expect(screen.getAllByText('+¥9,000').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('¥1,000').length).toBeGreaterThan(0);
+    expect(document.body.textContent).toContain('家計分 ¥700 ・ 個人分 ¥300');
+    expect(screen.getByText('銀行A').parentElement!.textContent).toContain('¥5,000');
+    expect(screen.getByText('2026-12-10 時点')).toBeTruthy();
+    expect(screen.getByText('銀行B').parentElement!.textContent).toContain('残高なし');
     expect(within(screen.getByRole('img', { name: '過去12か月の収入・支出' }).parentElement!).getByText('収入')).toBeTruthy();
   });
 });

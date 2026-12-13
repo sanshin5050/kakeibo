@@ -129,7 +129,7 @@ export function ManualEntry({ me, personal, household, repos, now, onDone }: Man
       )}
       <label>メモ <input type="text" value={memo} disabled={busy}
         onInput={(e) => setMemo((e.target as HTMLInputElement).value)} /></label>
-      <button type="button" disabled={busy || stale} onClick={() => void save()}>登録</button>
+      <button type="button" class="primary" disabled={busy || stale} onClick={() => void save()}>登録</button>
     </section>
   );
 }
