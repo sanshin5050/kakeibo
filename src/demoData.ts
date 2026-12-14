@@ -8,9 +8,9 @@ import { HOUSEHOLD_SHEETS, PERSONAL_SHEETS } from './store/schema';
 import { toHousehold } from './store/sync';
 
 // Everything here is fictional; it only feeds the demo page (demo.html).
-const ME: Member = { id: 'm_me', name: '太郎', email: 'taro@example.com', groupId: 'g_me', joinedAt: '' };
+const ME: Member = { id: 'm_me', name: '太郎', email: 'taro@example.com', groupId: 'g_me', joinedAt: '2026-01-01T00:00:00.000Z' };
 const FATHER: Member = { id: 'm_father', name: '一郎', email: 'ichiro@example.com', groupId: 'g_parents', joinedAt: '' };
-const MOTHER: Member = { id: 'm_mother', name: '花子', email: 'hanako@example.com', groupId: 'g_parents', joinedAt: '' };
+const MOTHER: Member = { id: 'm_mother', name: '花子', email: 'hanako@example.com', groupId: 'g_parents', joinedAt: '2026-01-01T00:00:00.000Z' };
 
 interface Spec {
   day: number; merchant: string; major: string; minor?: string; amount: number;

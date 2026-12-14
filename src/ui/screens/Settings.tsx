@@ -8,6 +8,7 @@ import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '.
 import { CategoryPicker } from '../components/CategoryPicker';
 import { TypeSelect } from '../components/MfMapping';
 import { yen } from '../components/TxList';
+import { inviteText } from '../invite';
 
 export interface SettingsProps {
   me: Member;
@@ -15,13 +16,15 @@ export interface SettingsProps {
   household: HouseholdData;
   repos: { personal: PersonalRepo; household: HouseholdRepo };
   share: (email: string) => Promise<void>;
+  /** Resolves false when the person had no permission to remove. */
+  revoke: (email: string) => Promise<boolean>;
+  inviteUrl: string;
   now: () => string;
   /** Resolves false when the reload failed; undefined counts as success. */
   onDone: () => Promise<boolean | void>;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+$/;
-const DRIVE_NOTE = 'Googleドライブの共有は自動では解除されません。必要ならドライブで共有を解除してください';
 const KIND_LABELS: Record<Kind, string> = { expense: '支出', income: '収入', transfer: '振替' };
 
 function shiftMonth(m: string, d: number): string {
@@ -33,7 +36,7 @@ const val = (e: Event) => (e.target as HTMLInputElement | HTMLSelectElement).val
 
 interface Ctl { busy: boolean; run: (fn: () => Promise<void>) => Promise<void>; fail: (msg: string) => void; info: (msg: string) => void }
 
-export function Settings({ me, personal, household, repos, share, now, onDone }: SettingsProps) {
+export function Settings({ me, personal, household, repos, share, revoke, inviteUrl, now, onDone }: SettingsProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -58,10 +61,10 @@ export function Settings({ me, personal, household, repos, share, now, onDone }:
   return (
     <div>
       {error !== null && <p role="alert">{error}</p>}
-      {note !== null && <p>{note}</p>}
+      {note !== null && <p role="status">{note}</p>}
       <AccountsSection me={me} personal={personal} members={members} repos={repos} ctl={ctl} />
-      <MembersSection me={me} members={members} groups={groups} isRep={isRep} repos={repos} share={share} ctl={ctl}
-        onRemoved={() => setNote(DRIVE_NOTE)} />
+      <MembersSection me={me} members={members} groups={groups} isRep={isRep} repos={repos} share={share} revoke={revoke} inviteUrl={inviteUrl}
+        householdName={household.settings.householdName ?? ''} ctl={ctl} />
       <GroupsSection groups={groups} repos={repos} ctl={ctl} />
       <CategoriesSection household={household} repos={repos} ctl={ctl} />
       <BudgetSection month0={localDate(now()).slice(0, 7)} groups={groups} categories={categories}
@@ -145,9 +148,9 @@ function GroupSelect({ label, value, groups, disabled, onChange }: {
   );
 }
 
-function MembersSection({ me, members, groups, isRep, repos, share, ctl, onRemoved }: {
+function MembersSection({ me, members, groups, isRep, repos, share, revoke, inviteUrl, householdName, ctl }: {
   me: Member; members: Member[]; groups: Group[]; isRep: boolean; repos: SettingsProps['repos'];
-  share: SettingsProps['share']; ctl: Ctl; onRemoved: () => void;
+  share: SettingsProps['share']; revoke: SettingsProps['revoke']; inviteUrl: string; householdName: string; ctl: Ctl;
 }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -189,7 +192,34 @@ function MembersSection({ me, members, groups, isRep, repos, share, ctl, onRemov
       if (fresh.length <= 1) throw new Error('最後のメンバーは外せません');
       await repos.household.saveMembers(fresh.filter((x) => x.id !== m.id));
       setConfirming(null);
-      onRemoved();
+      try {
+        await revoke(m.email);
+      } catch {
+        ctl.fail(`メンバーから外しましたが、ファイルの共有を解除できませんでした。Google ドライブで、このファイルの共有から ${m.email} を外してください`);
+      }
+    });
+  }
+  const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const textFor = (m: Member) => inviteText(householdName, m.email, inviteUrl);
+  async function copyInvite(m: Member) {
+    try {
+      await navigator.clipboard.writeText(textFor(m));
+      ctl.info('コピーしました');
+    } catch {
+      ctl.fail('コピーできませんでした');
+    }
+  }
+  async function sendInvite(m: Member) {
+    try {
+      await navigator.share({ text: textFor(m) });
+    } catch {
+      /* cancelled by the user */
+    }
+  }
+  function reshare(m: Member) {
+    void ctl.run(async () => {
+      await share(m.email);
+      ctl.info('共有し直しました');
     });
   }
 
@@ -201,12 +231,13 @@ function MembersSection({ me, members, groups, isRep, repos, share, ctl, onRemov
           <li key={m.id}>
             {isRep ? (
               <>
+                <MemberBadge m={m} />
                 <input aria-label={`${m.name}の表示名`} value={draftOf(m).name} disabled={ctl.busy}
                   onInput={(e) => setDrafts({ ...drafts, [m.id]: { ...draftOf(m), name: val(e) } })} />
                 <span>{m.email}</span>
                 <GroupSelect label={`${m.name}の担当グループ`} value={draftOf(m).groupId} groups={groups} disabled={ctl.busy}
                   onChange={(v) => setDrafts({ ...drafts, [m.id]: { ...draftOf(m), groupId: v } })} />
-                <button type="button" disabled={ctl.busy} onClick={() => saveEdit(m)}>保存</button>{' '}
+                <button type="button" disabled={ctl.busy} onClick={() => saveEdit(m)}>保存</button>
                 <button type="button" disabled={ctl.busy || m.id === me.id || members.length <= 1}
                   onClick={() => setConfirming(m.id)}>外す</button>
                 {confirming === m.id && (
@@ -214,7 +245,17 @@ function MembersSection({ me, members, groups, isRep, repos, share, ctl, onRemov
                 )}
               </>
             ) : (
-              <span>{m.name} {m.email} {groupName(m.groupId)}</span>
+              <>
+                <MemberBadge m={m} />
+                <span>{m.name} {m.email} {groupName(m.groupId)}</span>
+              </>
+            )}
+            {isRep && m.joinedAt === '' && (
+              <div class="row">
+                <button type="button" disabled={ctl.busy} onClick={() => void copyInvite(m)}>招待文をコピー</button>
+                {canShare && <button type="button" disabled={ctl.busy} onClick={() => void sendInvite(m)}>送る</button>}
+                <button type="button" disabled={ctl.busy} onClick={() => reshare(m)}>共有し直す</button>
+              </div>
             )}
           </li>
         ))}
@@ -224,6 +265,7 @@ function MembersSection({ me, members, groups, isRep, repos, share, ctl, onRemov
           <label>表示名 <input value={name} disabled={ctl.busy} onInput={(e) => setName(val(e))} /></label>
           <label>メールアドレス <input type="email" value={email} disabled={ctl.busy} onInput={(e) => setEmail(val(e))} /></label>
           <label>担当グループ <GroupSelect label="担当グループ" value={groupId} groups={groups} disabled={ctl.busy} onChange={setGroupId} /></label>
+          <p class="muted">追加した人の Google アカウントを、Google Cloud のテストユーザーにも登録してください。登録していないとログインできません。</p>
           <button type="button" class="primary" disabled={ctl.busy} onClick={add}>追加</button>
         </div>
       ) : (
@@ -231,6 +273,12 @@ function MembersSection({ me, members, groups, isRep, repos, share, ctl, onRemov
       )}
     </section>
   );
+}
+
+function MemberBadge({ m }: { m: Member }) {
+  return m.joinedAt === ''
+    ? <span class="badge invited">招待中</span>
+    : <span class="badge joined">参加済み</span>;
 }
 
 function GroupsSection({ groups, repos, ctl }: { groups: Group[]; repos: SettingsProps['repos']; ctl: Ctl }) {

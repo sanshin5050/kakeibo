@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Shell } from './components/Shell';
 import type { Tab } from './components/TabBar';
 import { Household } from './screens/Household';
@@ -22,7 +22,11 @@ function Configured({ services, joinHint }: { services: AppServices; joinHint: s
     u.searchParams.delete('openExternalBrowser');
     history.replaceState(null, '', u.pathname + u.search + u.hash);
   }, [phase]);
-  const otherHousehold = phase === 'ready' && !!joinHint && state.personal !== null && state.personal.settings.householdId !== joinHint;
+  const [joinDismissed, setJoinDismissed] = useState(false);
+  const created = useRef(false);
+  const otherHousehold = !joinDismissed && !created.current && phase === 'ready' && !!joinHint && state.personal !== null && state.personal.settings.householdId !== joinHint;
+  const hid = state.personal?.settings.householdId ?? '';
+  const joinUrl = inviteUrl(location.origin + location.pathname, hid);
   return (
     <main class="app">
       {phase !== 'ready' && <h1 class="app-title">家計簿</h1>}
@@ -42,11 +46,16 @@ function Configured({ services, joinHint }: { services: AppServices; joinHint: s
         </div>
       )}
       {phase === 'loading' && state.error === null && <p>読み込み中…</p>}
-      {phase === 'onboarding' && <Onboarding state={state} joinHint={joinHint} />}
+      {phase === 'onboarding' && <Onboarding
+        state={{ ...state, createHousehold: (h, d) => { created.current = true; return state.createHousehold(h, d); } }}
+        joinHint={joinHint} />}
       {phase === 'ready' && state.me && state.household && state.personal && state.repos && (
         <Shell who={`${state.household.settings.householdName ?? ''} / ${state.me.name}`} tab={tab} onTab={setTab}>
           {otherHousehold && (
-            <p role="alert">この招待リンクは、いま開いている家計とは別の家計のものです。別の家計に参加するには、その家計に登録されたアカウントでログインしてください</p>
+            <div role="alert">
+              <p>この招待リンクは、いま開いている家計とは別の家計のものです。別の家計に参加するには、その家計に登録されたアカウントでログインしてください</p>
+              <button type="button" onClick={() => setJoinDismissed(true)}>閉じる</button>
+            </div>
           )}
           {tab === '取り込み' ? (
             <Import
@@ -71,10 +80,9 @@ function Configured({ services, joinHint }: { services: AppServices; joinHint: s
           ) : (
             <Settings
               me={state.me} personal={state.personal} household={state.household} repos={state.repos}
-              share={(email) => {
-                const hid = state.personal!.settings.householdId;
-                return services.shareWith(hid, email, shareEmailMessage(inviteUrl(location.origin + location.pathname, hid)));
-              }}
+              share={(email) => services.shareWith(hid, email, shareEmailMessage(joinUrl))}
+              revoke={(email) => services.revokeAccess(hid, email)}
+              inviteUrl={joinUrl}
               now={services.now} onDone={state.reload}
             />
           )}

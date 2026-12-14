@@ -7,6 +7,7 @@ import { MemoryTableStore } from '../../src/store/memoryStore';
 import { ensureSchema } from '../../src/store/ensureSchema';
 import { HOUSEHOLD_SHEETS, PERSONAL_SHEETS } from '../../src/store/schema';
 import { HouseholdRepo, PersonalRepo, type HouseholdData, type PersonalData } from '../../src/store/repo';
+import { inviteText } from '../../src/ui/invite';
 import type { Account, Budget, ImportDefinition, Member, Rule } from '../../src/domain/types';
 
 afterEach(cleanup);
@@ -25,8 +26,11 @@ const rule = (priority: number, keyword: string): Rule => ({
   priority, match: 'contains', keyword, accountId: '', major: '食費', minor: '', kind: '', excludeFromHousehold: false,
 });
 
+const URL_ = 'https://example.test/kakeibo/?join=HID1234567890&openExternalBrowser=1';
+
 async function setup(opts: {
   meAs?: Member; budgets?: Budget[]; rules?: Rule[]; members?: Member[]; share?: (e: string) => Promise<void>; accounts?: Account[];
+  revoke?: (e: string) => Promise<boolean>;
 } = {}) {
   const pStore = new MemoryTableStore();
   const hStore = new MemoryTableStore();
@@ -47,19 +51,20 @@ async function setup(opts: {
   await personal.saveDefinitions([customDef]);
   const init = { p: await personal.load(), h: await household.load() };
   const share = vi.fn(opts.share ?? (async () => {}));
+  const revoke = vi.fn(opts.revoke ?? (async () => true));
   const m = opts.meAs ?? me;
   function Harness() {
     const [d, setD] = useState<{ p: PersonalData; h: HouseholdData }>(init);
     return (
       <Settings
-        me={m} personal={d.p} household={d.h} repos={{ personal, household }} share={share}
+        me={m} personal={d.p} household={d.h} repos={{ personal, household }} share={share} revoke={revoke} inviteUrl={URL_}
         now={() => '2026-12-13T00:00:00.000Z'}
         onDone={async () => { setD({ p: await personal.load(), h: await household.load() }); }}
       />
     );
   }
   render(<Harness />);
-  return { personal, household, share };
+  return { personal, household, share, revoke };
 }
 
 const sec = (name: string) => screen.getByRole('heading', { name }).closest('section') as HTMLElement;
@@ -111,13 +116,95 @@ describe('Settings', () => {
     expect((within(only[0]).getByRole('button', { name: '外す' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('removes a member after confirmation and shows the drive note', async () => {
-    const { household } = await setup();
+  async function removeOther() {
     const s = sec('メンバー');
     fireEvent.click(within(within(s).getAllByRole('listitem')[1]).getByRole('button', { name: '外す' }));
     fireEvent.click(within(s).getByRole('button', { name: '本当に外す' }));
+  }
+  const REVOKE_MSG = 'メンバーから外しましたが、ファイルの共有を解除できませんでした。Google ドライブで、このファイルの共有から b@example.com を外してください';
+
+  it('removes a member after confirmation, then revokes access', async () => {
+    const { household, revoke } = await setup();
+    await removeOther();
     await waitFor(async () => expect((await household.load()).members.map((m) => m.id)).toEqual(['m_1']));
-    await screen.findByText('Googleドライブの共有は自動では解除されません。必要ならドライブで共有を解除してください');
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith('b@example.com'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('revoke failure keeps the member removed and shows the alert', async () => {
+    const { household } = await setup({ revoke: async () => { throw new Error('boom'); } });
+    await removeOther();
+    await screen.findByText(REVOKE_MSG);
+    expect((await household.load()).members.map((m) => m.id)).toEqual(['m_1']);
+  });
+
+  it('revoke resolving false shows no alert', async () => {
+    const { revoke } = await setup({ revoke: async () => false });
+    await removeOther();
+    await waitFor(() => expect(revoke).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  const invited: Member = { ...other, joinedAt: '' };
+  const joined: Member = { ...other, joinedAt: '2026-12-01T00:00:00.000Z' };
+  const row = () => within(sec('メンバー')).getAllByRole('listitem')[1];
+
+  it('shows join status to rep and non-rep', async () => {
+    await setup({ members: [me, joined] });
+    expect(within(row()).getByText('参加済み')).toBeTruthy();
+    cleanup();
+    await setup({ members: [me, invited], meAs: { ...me, id: 'm_2' } });
+    expect(within(row()).getByText('招待中')).toBeTruthy();
+  });
+
+  it('rep: invite buttons only for invited members; no 送る without navigator.share', async () => {
+    await setup({ members: [me, joined] });
+    expect(within(row()).queryByRole('button', { name: '招待文をコピー' })).toBeNull();
+    cleanup();
+    await setup({ members: [me, invited] });
+    expect(within(row()).getByRole('button', { name: '招待文をコピー' })).toBeTruthy();
+    expect(within(row()).getByRole('button', { name: '共有し直す' })).toBeTruthy();
+    expect(within(row()).queryByRole('button', { name: '送る' })).toBeNull();
+  });
+
+  it('non-rep sees no invite buttons', async () => {
+    await setup({ members: [me, invited], meAs: { ...me, id: 'm_2' } });
+    expect(within(row()).queryByRole('button', { name: '招待文をコピー' })).toBeNull();
+    expect(within(row()).queryByRole('button', { name: '共有し直す' })).toBeNull();
+  });
+
+  it('copies the invite text', async () => {
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    await setup({ members: [me, invited] });
+    fireEvent.click(within(row()).getByRole('button', { name: '招待文をコピー' }));
+    await screen.findByText('コピーしました');
+    expect(writeText).toHaveBeenCalledWith(inviteText('', 'b@example.com', URL_));
+    vi.unstubAllGlobals();
+  });
+
+  it('sends the invite text via navigator.share', async () => {
+    const share = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { ...navigator, share });
+    await setup({ members: [me, invited] });
+    fireEvent.click(within(row()).getByRole('button', { name: '送る' }));
+    await waitFor(() => expect(share).toHaveBeenCalledWith({ text: inviteText('', 'b@example.com', URL_) }));
+    vi.unstubAllGlobals();
+  });
+
+  it('re-shares with the member email', async () => {
+    const { share } = await setup({ members: [me, invited] });
+    fireEvent.click(within(row()).getByRole('button', { name: '共有し直す' }));
+    await screen.findByText('共有し直しました');
+    expect(share).toHaveBeenCalledWith('b@example.com');
+  });
+
+  it('rep sees the test-user note on the add form; non-rep does not', async () => {
+    await setup();
+    expect(screen.getByText('追加した人の Google アカウントを、Google Cloud のテストユーザーにも登録してください。登録していないとログインできません。')).toBeTruthy();
+    cleanup();
+    await setup({ meAs: other });
+    expect(screen.queryByText(/テストユーザー/)).toBeNull();
   });
 
   it('non-rep sees no add form', async () => {

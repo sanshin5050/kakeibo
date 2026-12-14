@@ -35,7 +35,8 @@ function Demo({ demo }: { demo: DemoData }) {
           : tab === '家計' ? <Household {...props} />
           : tab === '自分' ? <Personal {...props} onImport={() => setTab('取り込み')} />
           : tab === '入力' ? <ManualEntry {...props} />
-          : <Settings {...props} share={async () => undefined} />}
+          : <Settings {...props} share={async () => undefined} revoke={async () => true}
+            inviteUrl={`${location.origin}${location.pathname}?join=demo`} />}
       </Shell>
     </main>
   );

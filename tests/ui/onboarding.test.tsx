@@ -404,6 +404,28 @@ describe('onboarding', () => {
     await screen.findByText(/この招待リンクは、いま開いている家計とは別の家計のものです/);
   });
 
+  it('the mismatch warning can be dismissed', async () => {
+    const { f } = await seedExisting('2026-01-01T00:00:00.000Z');
+    render(<App services={f.services} joinHint="OTHERHOUSEHOLD123" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/別の家計のものです/);
+    fireEvent.click(screen.getByRole('button', { name: '閉じる' }));
+    expect(screen.queryByText(/別の家計のものです/)).toBeNull();
+  });
+
+  it('no mismatch warning right after creating a household with a join hint present', async () => {
+    const f = fakeServices();
+    render(<App services={f.services} joinHint="OTHERHOUSEHOLD123" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    fireEvent.click(await screen.findByRole('button', { name: '自分で新しく家計を作る' }));
+    await screen.findByLabelText('世帯名');
+    fireEvent.input(screen.getByLabelText('世帯名'), { target: { value: '田中家' } });
+    fireEvent.input(screen.getByLabelText('あなたの表示名'), { target: { value: 'はな' } });
+    fireEvent.click(screen.getByRole('button', { name: '作成する' }));
+    await screen.findByText(/田中家/);
+    expect(screen.queryByText(/別の家計のものです/)).toBeNull();
+  });
+
   it('no mismatch warning when the hint is the loaded household', async () => {
     const { f } = await seedExisting('2026-01-01T00:00:00.000Z');
     render(<App services={f.services} joinHint="F1" />);
