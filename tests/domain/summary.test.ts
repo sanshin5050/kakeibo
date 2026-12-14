@@ -5,9 +5,9 @@ import type { Budget, CategoryMajor, Group, HouseholdTransaction, Member, Transa
 const M = '2026-12';
 const groups: Group[] = [{ id: 'self', name: '自分' }, { id: 'parents', name: '父母' }];
 const members: Member[] = [
-  { id: 'me', name: '本人', email: '', groupId: 'self' },
-  { id: 'dad', name: '父', email: '', groupId: 'parents' },
-  { id: 'mom', name: '母', email: '', groupId: 'parents' },
+  { id: 'me', name: '本人', email: '', groupId: 'self', joinedAt: '' },
+  { id: 'dad', name: '父', email: '', groupId: 'parents', joinedAt: '' },
+  { id: 'mom', name: '母', email: '', groupId: 'parents', joinedAt: '' },
 ];
 const cats: CategoryMajor[] = [
   { major: '食費', minors: [], groupId: 'parents' },

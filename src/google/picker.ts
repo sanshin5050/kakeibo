@@ -9,7 +9,12 @@ interface PickerBuilder {
   setCallback(cb: (r: PickerResponse) => void): PickerBuilder;
   build(): { setVisible(v: boolean): void };
 }
+interface DocsView {
+  setFileIds(ids: string): DocsView;
+  setOwnedByMe(own: boolean): DocsView;
+}
 interface GooglePicker {
+  DocsView: new (viewId: string) => DocsView;
   PickerBuilder: new () => PickerBuilder;
   View: new (viewId: string) => unknown;
   ViewId: { SPREADSHEETS: string };
@@ -51,12 +56,19 @@ function loadPicker(): Promise<GooglePicker> {
   return pickerReady;
 }
 
-/** Shows the Google Picker limited to spreadsheets. Resolves the picked file id, or null on cancel. */
-export async function pickHouseholdFile(apiKey: string, appId: string, token: string): Promise<string | null> {
+/** Shows the Google Picker limited to spreadsheets (pinned to one file when a hint is given). Resolves the picked file id, or null on cancel. */
+export async function pickHouseholdFile(apiKey: string, appId: string, token: string, fileIdHint?: string): Promise<string | null> {
   const picker = await loadPicker();
   return new Promise<string | null>((resolve) => {
-    new picker.PickerBuilder()
-      .addView(new picker.View(picker.ViewId.SPREADSHEETS))
+    const builder = new picker.PickerBuilder();
+    if (fileIdHint) {
+      builder.addView(new picker.DocsView(picker.ViewId.SPREADSHEETS).setFileIds(fileIdHint));
+    } else {
+      builder
+        .addView(new picker.DocsView(picker.ViewId.SPREADSHEETS).setOwnedByMe(false))
+        .addView(new picker.View(picker.ViewId.SPREADSHEETS));
+    }
+    builder
       .setOAuthToken(token)
       .setDeveloperKey(apiKey)
       .setAppId(appId)

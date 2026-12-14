@@ -86,7 +86,7 @@ describe('MappingBuilder', () => {
 
 describe('Import with mapping', () => {
   it('maps an undetected file, saves, then previews it', async () => {
-    const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1' };
+    const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1', joinedAt: '' };
     const pStore = new MemoryTableStore();
     const hStore = new MemoryTableStore();
     await ensureSchema(pStore, PERSONAL_SHEETS);
@@ -119,7 +119,7 @@ describe('Import with mapping', () => {
   });
 
   it('after saving a definition whose reload fails, import is marked stale', async () => {
-    const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1' };
+    const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1', joinedAt: '' };
     const pStore = new MemoryTableStore();
     const hStore = new MemoryTableStore();
     await ensureSchema(pStore, PERSONAL_SHEETS);

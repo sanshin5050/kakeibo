@@ -30,6 +30,7 @@ function fakeServices(email = 'me@example.com') {
   const files: { id: string; kind: FileKind; name: string }[] = [];
   const shared: string[] = [];
   let picked: string | null = null;
+  const hints: (string | undefined)[] = [];
   let n = 0;
   const services: AppServices = {
     auth: fakeAuth(),
@@ -41,13 +42,14 @@ function fakeServices(email = 'me@example.com') {
       files.push({ id, kind, name: title });
       return id;
     },
-    pickHouseholdFile: async () => picked,
+    pickHouseholdFile: async (hint) => { hints.push(hint); return picked; },
     fileRole: async (id) => files.find((x) => x.id === id)?.kind ?? null,
     openStore: (id) => stores.get(id) as MemoryTableStore,
     shareWith: async (id) => { shared.push(id); },
+    revokeAccess: async () => true,
     now: () => '2026-12-13T00:00:00.000Z',
   };
-  return { services, stores, files, setPicked: (id: string | null) => { picked = id; }, shared };
+  return { services, stores, files, setPicked: (id: string | null) => { picked = id; }, shared, hints };
 }
 
 const signIn = async () => {
@@ -88,12 +90,12 @@ describe('onboarding', () => {
     const hid = await f.services.createSpreadsheet('household', 'H');
     const store = f.stores.get(hid)!;
     await ensureSchema(store, HOUSEHOLD_SHEETS);
-    await new HouseholdRepo(store).saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1' }]);
+    await new HouseholdRepo(store).saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1', joinedAt: '' }]);
     f.setPicked(hid);
     render(<App services={f.services} />);
     await signIn();
     fireEvent.click(screen.getByRole('button', { name: '家計に参加する' }));
-    await screen.findByText('家計の代表に、設定画面であなたのメールアドレスを登録してもらってください');
+    await screen.findByText(/stranger@example\.com は、この家計のメンバーに登録されていません/);
     expect(f.files.filter((x) => x.kind === 'personal')).toHaveLength(0);
   });
 
@@ -115,7 +117,7 @@ describe('onboarding', () => {
     const hid = await f.services.createSpreadsheet('household', 'H');
     const store = f.stores.get(hid)!;
     await ensureSchema(store, HOUSEHOLD_SHEETS);
-    await new HouseholdRepo(store).saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1' }]);
+    await new HouseholdRepo(store).saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1', joinedAt: '' }]);
     await new HouseholdRepo(store).saveSettings({ householdName: '田中家' });
     f.setPicked(hid);
     render(<App services={f.services} />);
@@ -134,7 +136,7 @@ describe('onboarding', () => {
     const hs = f.stores.get(hid)!; const ps = f.stores.get(pid)!;
     await ensureSchema(hs, HOUSEHOLD_SHEETS); await ensureSchema(ps, PERSONAL_SHEETS);
     const hr = new HouseholdRepo(hs); const pr = new PersonalRepo(ps);
-    await hr.saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1' }]);
+    await hr.saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1', joinedAt: '' }]);
     await hr.saveSettings({ householdName: '田中家' });
     await pr.saveSettings({ householdId: hid, memberId: 'm_1' });
     const tx: Transaction = {
@@ -160,7 +162,7 @@ describe('onboarding', () => {
     const hs = f.stores.get(hid)!; const ps = f.stores.get(pid)!;
     await ensureSchema(hs, HOUSEHOLD_SHEETS); await ensureSchema(ps, PERSONAL_SHEETS);
     const hr = new HouseholdRepo(hs); const pr = new PersonalRepo(ps);
-    await hr.saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1' }]);
+    await hr.saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1', joinedAt: '' }]);
     await hr.saveSettings({ householdName: '田中家' });
     await pr.saveSettings({ householdId: hid, memberId: 'm_1' });
     const tx: Transaction = {
@@ -231,7 +233,7 @@ describe('onboarding', () => {
     await ensureSchema(f.stores.get(bad)!, PERSONAL_SHEETS);
     await ensureSchema(f.stores.get(good)!, PERSONAL_SHEETS);
     const hr = new HouseholdRepo(f.stores.get(hid)!);
-    await hr.saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1' }]);
+    await hr.saveMembers([{ id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1', joinedAt: '' }]);
     await hr.saveSettings({ householdName: '田中家' });
     await new PersonalRepo(f.stores.get(good)!).saveSettings({ householdId: hid, memberId: 'm_1' });
     render(<App services={f.services} />);
@@ -295,5 +297,74 @@ describe('onboarding', () => {
     await waitFor(() => expect((screen.getByRole('button', { name: '家計に参加する' }) as HTMLButtonElement).disabled).toBe(false));
     expect(f.files).toHaveLength(0);
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('choose screen explains both options', async () => {
+    const f = fakeServices();
+    render(<App services={f.services} />);
+    await signIn();
+    expect(screen.getByText('家計の代表が最初に 1 回だけ使います。家計のファイルがあなたの Google ドライブに作られます。')).toBeTruthy();
+    expect(screen.getByText('家族から招待された人はこちら。招待されたファイルを選んで参加します。')).toBeTruthy();
+  });
+
+  it('with a join hint, join passes the hint to the picker and create stays available', async () => {
+    const f = fakeServices();
+    f.setPicked(null);
+    render(<App services={f.services} joinHint="HINT1234567890" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText('招待された家計に参加します。');
+    fireEvent.click(screen.getByRole('button', { name: '家計に参加する' }));
+    await waitFor(() => expect(f.hints).toEqual(['HINT1234567890']));
+    fireEvent.click(screen.getByRole('button', { name: '自分で新しく家計を作る' }));
+    expect(screen.getByLabelText('世帯名')).toBeTruthy();
+  });
+
+  async function seedExisting(joinedAt: string, other = 'keep') {
+    const f = fakeServices();
+    const hid = await f.services.createSpreadsheet('household', 'H');
+    const pid = await f.services.createSpreadsheet('personal', 'P');
+    await ensureSchema(f.stores.get(hid)!, HOUSEHOLD_SHEETS);
+    await ensureSchema(f.stores.get(pid)!, PERSONAL_SHEETS);
+    const hr = new HouseholdRepo(f.stores.get(hid)!);
+    await hr.saveMembers([
+      { id: 'm_1', name: 'はな', email: 'me@example.com', groupId: 'g_1', joinedAt },
+      { id: 'm_2', name: 'たろう', email: 'taro@example.com', groupId: 'g_1', joinedAt: other },
+    ]);
+    await hr.saveSettings({ householdName: '田中家' });
+    await new PersonalRepo(f.stores.get(pid)!).saveSettings({ householdId: hid, memberId: 'm_1' });
+    return { f, hr };
+  }
+
+  it('start backfills an empty joinedAt for my own member only', async () => {
+    const { f, hr } = await seedExisting('');
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/田中家/);
+    await waitFor(async () => {
+      const ms = (await hr.load()).members;
+      expect(ms.find((m) => m.id === 'm_1')!.joinedAt).toBe('2026-12-13T00:00:00.000Z');
+      expect(ms.find((m) => m.id === 'm_2')!.joinedAt).toBe('keep');
+    });
+  });
+
+  it('start does not rewrite a joinedAt that is already set', async () => {
+    const { f, hr } = await seedExisting('2026-01-01T00:00:00.000Z');
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/田中家/);
+    expect((await hr.load()).members.find((m) => m.id === 'm_1')!.joinedAt).toBe('2026-01-01T00:00:00.000Z');
+  });
+
+  it('createHousehold writes the representative with a joinedAt', async () => {
+    const f = fakeServices();
+    render(<App services={f.services} />);
+    await signIn();
+    fireEvent.click(screen.getByRole('button', { name: '家計を作る' }));
+    fireEvent.input(screen.getByLabelText('世帯名'), { target: { value: '田中家' } });
+    fireEvent.input(screen.getByLabelText('あなたの表示名'), { target: { value: 'はな' } });
+    fireEvent.click(screen.getByRole('button', { name: '作成する' }));
+    await screen.findByText(/田中家/);
+    const hh = await new HouseholdRepo(f.stores.get('F1')!).load();
+    expect(hh.members[0].joinedAt).not.toBe('');
   });
 });

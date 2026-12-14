@@ -10,8 +10,8 @@ import type { Account, Member, Rule } from '../../src/domain/types';
 
 afterEach(cleanup);
 
-const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1' };
-const other: Member = { id: 'm_2', name: '花子', email: 'b@example.com', groupId: 'g_1' };
+const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1', joinedAt: '' };
+const other: Member = { id: 'm_2', name: '花子', email: 'b@example.com', groupId: 'g_1', joinedAt: '' };
 const cash: Account = {
   id: 'a_cash', name: '現金', type: 'cash', ownerId: 'm_1', definitionId: '', primaryHolderId: 'm_1', cutoverDate: '', mfAliases: [],
 };

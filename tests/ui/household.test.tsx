@@ -10,8 +10,8 @@ import type { Budget, HouseholdTransaction, Member, Rule, Transaction } from '..
 
 afterEach(cleanup);
 
-const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1' };
-const other: Member = { id: 'm_2', name: '花子', email: 'b@example.com', groupId: 'g_2' };
+const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1', joinedAt: '' };
+const other: Member = { id: 'm_2', name: '花子', email: 'b@example.com', groupId: 'g_2', joinedAt: '' };
 
 function ptx(id: string, over: Partial<Transaction> = {}): Transaction {
   return {

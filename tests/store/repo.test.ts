@@ -97,7 +97,7 @@ describe('repos', () => {
     const ht = { ...base, ownerId: 'm1', registeredBy: 'm1', excluded: false } as HouseholdTransaction;
     await r.addTransactions([ht]);
     await r.updateTransactions([{ ...ht, excluded: true }]);
-    await r.saveMembers([{ id: 'm1', name: 'A', email: 'a@x', groupId: 'g1' }]);
+    await r.saveMembers([{ id: 'm1', name: 'A', email: 'a@x', groupId: 'g1', joinedAt: '' }]);
     await r.saveGroups([{ id: 'g1', name: 'G' }]);
     await r.saveCategories([{ major: '食費', minors: ['外食'], groupId: 'g1' }]);
     await r.saveBudgets([{ month: '2026-01', groupId: 'g1', amount: 30000, major: '' }]);

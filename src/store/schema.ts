@@ -106,7 +106,7 @@ export const HOUSEHOLD_TRANSACTIONS = def('明細', [
   ...commonTxHead, ...commonTxTail, c('持ち主', 'ownerId'), c('登録者', 'registeredBy'), c('除外', 'excluded', bool),
 ], '明細ID');
 export const MEMBERS = def('メンバー', [
-  c('メンバーID', 'id'), c('表示名', 'name'), c('メール', 'email'), c('担当グループ', 'groupId'),
+  c('メンバーID', 'id'), c('表示名', 'name'), c('メール', 'email'), c('担当グループ', 'groupId'), c('参加日時', 'joinedAt'),
 ], 'メンバーID');
 export const GROUPS = def('担当グループ', [c('グループID', 'id'), c('表示名', 'name')], 'グループID');
 export const CATEGORIES = def('費目', [c('大項目', 'major'), c('中項目', 'minors', strArray), c('担当グループ', 'groupId')]);

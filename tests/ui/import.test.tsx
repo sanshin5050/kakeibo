@@ -10,7 +10,7 @@ import type { Account, ImportDefinition, Member } from '../../src/domain/types';
 
 afterEach(cleanup);
 
-const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1' };
+const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1', joinedAt: '' };
 const cardDef: ImportDefinition = {
   id: 'card_t', name: 'テストカード', accountType: 'card', builtin: false,
   detect: { headerIncludes: ['利用日', '利用先', '利用金額'] },

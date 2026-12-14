@@ -170,7 +170,7 @@ function MembersSection({ me, members, groups, isRep, repos, share, ctl, onRemov
       if (before.some((m) => m.email.toLowerCase() === addr.toLowerCase())) throw new Error('このメールアドレスはすでにメンバーです');
       await share(addr);
       const fresh = (await repos.household.load()).members;
-      await repos.household.saveMembers([...fresh, { id: randomId('m_'), name: name.trim(), email: addr, groupId }]);
+      await repos.household.saveMembers([...fresh, { id: randomId('m_'), name: name.trim(), email: addr, groupId, joinedAt: '' }]);
       setName('');
       setEmail('');
     });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createKakeiboSpreadsheet, fileRole, findOwnFiles, myEmail, shareWith } from '../../src/google/drive';
+import { createKakeiboSpreadsheet, fileRole, findOwnFiles, myEmail, revokeAccess, shareWith } from '../../src/google/drive';
 
 function recorder(reply: unknown, status = 200) {
   const calls: { url: string; init?: RequestInit }[] = [];
@@ -72,5 +72,59 @@ describe('myEmail', () => {
     expect(r.calls[0].url).toBe('https://www.googleapis.com/drive/v3/files/F%201?fields=appProperties');
     expect(await fileRole(recorder({}).fetchFn, 'F2')).toBeNull();
     expect(await fileRole(recorder({ appProperties: { kakeiboRole: 'x' } }).fetchFn, 'F2')).toBeNull();
+  });
+});
+
+describe('shareWith message and revokeAccess', () => {
+  it('shareWith puts an encoded emailMessage in the URL only when given', async () => {
+    const r = recorder({});
+    await shareWith(r.fetchFn, 'F1', 'a@example.com', 'こんにちは https://x.example/?a=1&b=2');
+    const u = new URL(r.calls[0].url);
+    expect(u.searchParams.get('sendNotificationEmail')).toBe('true');
+    expect(u.searchParams.get('emailMessage')).toBe('こんにちは https://x.example/?a=1&b=2');
+    expect(r.calls[0].url).toContain('emailMessage=' + encodeURIComponent('こんにちは https://x.example/?a=1&b=2'));
+    const r2 = recorder({});
+    await shareWith(r2.fetchFn, 'F1', 'a@example.com');
+    expect(new URL(r2.calls[0].url).searchParams.has('emailMessage')).toBe(false);
+  });
+
+  function permFetch(perms: unknown, listStatus = 200) {
+    const calls: { url: string; method: string }[] = [];
+    const fetchFn = async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      calls.push({ url, method });
+      if (method === 'DELETE') return new Response(null, { status: 204 });
+      return new Response(JSON.stringify(perms), { status: listStatus });
+    };
+    return { calls, fetchFn };
+  }
+
+  it('revokeAccess deletes the matching writer permission case-insensitively', async () => {
+    const r = permFetch({ permissions: [
+      { id: 'p1', emailAddress: 'Owner@Example.com', role: 'owner' },
+      { id: 'p2', emailAddress: 'Taro@Example.com', role: 'writer' },
+    ] });
+    expect(await revokeAccess(r.fetchFn, 'F1', 'taro@example.com')).toBe(true);
+    expect(r.calls[0].url).toBe('https://www.googleapis.com/drive/v3/files/F1/permissions?fields=permissions(id,emailAddress,role)');
+    const dels = r.calls.filter((c) => c.method === 'DELETE');
+    expect(dels.map((d) => d.url)).toEqual(['https://www.googleapis.com/drive/v3/files/F1/permissions/p2']);
+  });
+
+  it('revokeAccess never deletes the owner', async () => {
+    const r = permFetch({ permissions: [{ id: 'p1', emailAddress: 'owner@example.com', role: 'owner' }] });
+    expect(await revokeAccess(r.fetchFn, 'F1', 'owner@example.com')).toBe(false);
+    expect(r.calls.some((c) => c.method === 'DELETE')).toBe(false);
+  });
+
+  it('revokeAccess returns false without DELETE when nothing matches', async () => {
+    const r = permFetch({ permissions: [{ id: 'p2', emailAddress: 'x@example.com', role: 'writer' }] });
+    expect(await revokeAccess(r.fetchFn, 'F1', 'y@example.com')).toBe(false);
+    expect(r.calls.some((c) => c.method === 'DELETE')).toBe(false);
+    expect(await revokeAccess(permFetch({}).fetchFn, 'F1', 'y@example.com')).toBe(false);
+  });
+
+  it('revokeAccess throws on a non-OK list response', async () => {
+    const r = permFetch({ error: { message: 'denied' } }, 403);
+    await expect(revokeAccess(r.fetchFn, 'F1', 'a@example.com')).rejects.toThrow(/403.*denied/);
   });
 });

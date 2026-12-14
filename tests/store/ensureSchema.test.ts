@@ -40,6 +40,6 @@ describe('ensureSchema', () => {
     const s = new MemoryTableStore();
     await s.addSheet('メンバー', ['メンバーID', '独自', '表示名']);
     await ensureSchema(s, HOUSEHOLD_SHEETS);
-    expect(await s.readHeader('メンバー')).toEqual(['メンバーID', '独自', '表示名', 'メール', '担当グループ']);
+    expect(await s.readHeader('メンバー')).toEqual(['メンバーID', '独自', '表示名', 'メール', '担当グループ', '参加日時']);
   });
 });

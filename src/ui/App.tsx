@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { Shell } from './components/Shell';
 import type { Tab } from './components/TabBar';
 import { Household } from './screens/Household';
@@ -8,12 +8,20 @@ import { Import } from './screens/Import';
 import { Settings } from './screens/Settings';
 import { ReconnectBanner } from './ReconnectBanner';
 import { Onboarding } from './screens/Onboarding';
+import { isInAppBrowser, parseJoinParam, shareEmailMessage, inviteUrl } from './invite';
 import { useAppState, type AppServices } from './state';
 
-function Configured({ services }: { services: AppServices }) {
+function Configured({ services, joinHint }: { services: AppServices; joinHint: string | null }) {
   const state = useAppState(services);
   const { phase } = state;
   const [tab, setTab] = useState<Tab>('家計');
+  useEffect(() => {
+    if (phase !== 'ready' || !joinHint) return;
+    const u = new URL(location.href);
+    u.searchParams.delete('join');
+    u.searchParams.delete('openExternalBrowser');
+    history.replaceState(null, '', u.pathname + u.search + u.hash);
+  }, [phase, joinHint]);
   return (
     <main class="app">
       {phase !== 'ready' && <h1 class="app-title">家計簿</h1>}
@@ -25,10 +33,15 @@ function Configured({ services }: { services: AppServices }) {
         </div>
       )}
       {phase === 'signedOut' && (
-        <button type="button" class="primary" onClick={() => services.auth.signIn()}>Googleでログイン</button>
+        <div class="stack-col">
+          {isInAppBrowser(navigator.userAgent) && (
+            <p role="alert">LINE などのアプリの中のブラウザでは Google にログインできません。右上（または右下）のメニューから「ブラウザで開く」を選んでください</p>
+          )}
+          <button type="button" class="primary" onClick={() => services.auth.signIn()}>Googleでログイン</button>
+        </div>
       )}
       {phase === 'loading' && state.error === null && <p>読み込み中…</p>}
-      {phase === 'onboarding' && <Onboarding state={state} />}
+      {phase === 'onboarding' && <Onboarding state={state} joinHint={joinHint} />}
       {phase === 'ready' && state.me && state.household && state.personal && state.repos && (
         <Shell who={`${state.household.settings.householdName ?? ''} / ${state.me.name}`} tab={tab} onTab={setTab}>
           {tab === '取り込み' ? (
@@ -54,7 +67,10 @@ function Configured({ services }: { services: AppServices }) {
           ) : (
             <Settings
               me={state.me} personal={state.personal} household={state.household} repos={state.repos}
-              share={(email) => services.shareWith(state.personal!.settings.householdId, email)}
+              share={(email) => {
+                const hid = state.personal!.settings.householdId;
+                return services.shareWith(hid, email, shareEmailMessage(inviteUrl(location.origin + location.pathname, hid)));
+              }}
               now={services.now} onDone={state.reload}
             />
           )}
@@ -64,7 +80,8 @@ function Configured({ services }: { services: AppServices }) {
   );
 }
 
-export function App({ services }: { services: AppServices | null }) {
+export function App({ services, joinHint }: { services: AppServices | null; joinHint?: string | null }) {
+  const [hint] = useState(() => joinHint !== undefined ? joinHint : parseJoinParam(location.search));
   if (services === null) {
     return (
       <main class="app">
@@ -73,5 +90,5 @@ export function App({ services }: { services: AppServices | null }) {
       </main>
     );
   }
-  return <Configured services={services} />;
+  return <Configured services={services} joinHint={hint} />;
 }

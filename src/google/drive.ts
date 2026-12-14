@@ -3,6 +3,13 @@ export type FileKind = 'household' | 'personal';
 
 const FILES = 'https://www.googleapis.com/drive/v3/files';
 
+async function check(res: Response): Promise<void> {
+  if (res.ok) return;
+  let msg = '';
+  try { msg = ((await res.json()) as { error?: { message?: string } }).error?.message ?? ''; } catch { /* not JSON */ }
+  throw new Error(`Drive API error ${res.status}: ${msg}`);
+}
+
 async function request<T>(fetchFn: FetchFn, url: string, body?: unknown): Promise<T> {
   const init: RequestInit = body === undefined ? {} : {
     method: 'POST',
@@ -10,11 +17,7 @@ async function request<T>(fetchFn: FetchFn, url: string, body?: unknown): Promis
     body: JSON.stringify(body),
   };
   const res = await fetchFn(url, init);
-  if (!res.ok) {
-    let msg = '';
-    try { msg = ((await res.json()) as { error?: { message?: string } }).error?.message ?? ''; } catch { /* not JSON */ }
-    throw new Error(`Drive API error ${res.status}: ${msg}`);
-  }
+  await check(res);
   return (await res.json()) as T;
 }
 
@@ -48,12 +51,27 @@ export async function fileRole(fetchFn: FetchFn, fileId: string): Promise<FileKi
   return role === 'household' || role === 'personal' ? role : null;
 }
 
-export async function shareWith(fetchFn: FetchFn, fileId: string, email: string): Promise<void> {
+export async function shareWith(fetchFn: FetchFn, fileId: string, email: string, message?: string): Promise<void> {
+  const extra = message ? `&emailMessage=${encodeURIComponent(message)}` : '';
   await request(
     fetchFn,
-    `${FILES}/${encodeURIComponent(fileId)}/permissions?sendNotificationEmail=true`,
+    `${FILES}/${encodeURIComponent(fileId)}/permissions?sendNotificationEmail=true${extra}`,
     { role: 'writer', type: 'user', emailAddress: email },
   );
+}
+
+/** Removes every non-owner permission for the email. Resolves true if at least one was deleted. */
+export async function revokeAccess(fetchFn: FetchFn, fileId: string, email: string): Promise<boolean> {
+  const base = `${FILES}/${encodeURIComponent(fileId)}/permissions`;
+  const data = await request<{ permissions?: { id: string; emailAddress?: string; role?: string }[] }>(
+    fetchFn, `${base}?fields=permissions(id,emailAddress,role)`);
+  const target = email.toLowerCase();
+  const hits = (data.permissions ?? []).filter(
+    (p) => p.role !== 'owner' && p.emailAddress?.toLowerCase() === target);
+  for (const p of hits) {
+    await check(await fetchFn(`${base}/${encodeURIComponent(p.id)}`, { method: 'DELETE' })); // 204, no body
+  }
+  return hits.length > 0;
 }
 
 /** The signed-in user's email. Works under drive.file (no extra scope). */

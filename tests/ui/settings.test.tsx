@@ -11,8 +11,8 @@ import type { Account, Budget, ImportDefinition, Member, Rule } from '../../src/
 
 afterEach(cleanup);
 
-const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1' };
-const other: Member = { id: 'm_2', name: '花子', email: 'b@example.com', groupId: 'g_2' };
+const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1', joinedAt: '' };
+const other: Member = { id: 'm_2', name: '花子', email: 'b@example.com', groupId: 'g_2', joinedAt: '' };
 const acct: Account = {
   id: 'a_1', name: '楽天カード', type: 'card', ownerId: 'm_1', definitionId: 'custom_x',
   primaryHolderId: 'm_1', cutoverDate: '', mfAliases: [],
@@ -80,7 +80,7 @@ describe('Settings', () => {
     await waitFor(async () => expect((await household.load()).members).toHaveLength(3));
     expect(share).toHaveBeenCalledWith('new@example.com');
     const added = (await household.load()).members[2];
-    expect(added).toMatchObject({ name: '次郎', email: 'new@example.com', groupId: 'g_1' });
+    expect(added).toMatchObject({ name: '次郎', email: 'new@example.com', groupId: 'g_1', joinedAt: '' });
     expect(added.id).toMatch(/^m_[0-9a-z]{8}$/);
   });
 

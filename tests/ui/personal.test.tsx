@@ -11,7 +11,7 @@ import { toHousehold } from '../../src/store/sync';
 
 afterEach(cleanup);
 
-const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1' };
+const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1', joinedAt: '' };
 
 function ptx(id: string, over: Partial<Transaction> = {}): Transaction {
   return {

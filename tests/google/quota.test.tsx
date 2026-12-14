@@ -37,6 +37,7 @@ function makeWorld() {
     fileRole: async () => null,
     openStore: (id) => new SheetsTableStore(id, fakes.get(id)!.fetchFn),
     shareWith: async () => {},
+    revokeAccess: async () => true,
     now: () => '2026-12-13T00:00:00.000Z',
   });
   const sheetsReads = () => [...fakes.values()].reduce((s, f) => s + f.calls.filter((c) => c.method === 'GET').length, 0);

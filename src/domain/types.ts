@@ -23,7 +23,7 @@ export interface Account {
   cutoverDate: string;    // '' は未設定
   mfAliases: string[];    // マネーフォワードMEの「保有金融機関」の値
 }
-export interface Member { id: string; name: string; email: string; groupId: string; }
+export interface Member { id: string; name: string; email: string; groupId: string; /** ISO time the member first opened the app; '' until then. */ joinedAt: string; }
 export interface Group { id: string; name: string; }
 export interface CategoryMajor { major: string; minors: string[]; groupId: string; } // groupId '' は既定グループ
 export interface Budget { month: string; groupId: string; amount: number; major: string; } // major '' はグループ全体

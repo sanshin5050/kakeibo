@@ -3,7 +3,7 @@ import type { Group, Member } from '../domain/types';
 import { randomId } from '../domain/ids';
 import { nowIso } from '../domain/time';
 import { createAuth, DRIVE_FILE_SCOPE, makeGisTokenClient, type Auth } from '../google/auth';
-import { createKakeiboSpreadsheet, fileRole, findOwnFiles, myEmail, shareWith, type FileKind } from '../google/drive';
+import { createKakeiboSpreadsheet, fileRole, findOwnFiles, myEmail, revokeAccess, shareWith, type FileKind } from '../google/drive';
 import { googleFetch } from '../google/http';
 import { pickHouseholdFile } from '../google/picker';
 import { SheetsTableStore } from '../google/sheetsStore';
@@ -18,11 +18,13 @@ export interface AppServices {
   myEmail(): Promise<string>;
   findOwnFiles(): Promise<{ id: string; kind: FileKind; name: string }[]>;
   createSpreadsheet(kind: FileKind, title: string): Promise<string>;
-  pickHouseholdFile(): Promise<string | null>;
+  pickHouseholdFile(fileIdHint?: string): Promise<string | null>;
   /** The kakeiboRole stamped on a file, or null if it is not one of this app's files. */
   fileRole(fileId: string): Promise<FileKind | null>;
   openStore(spreadsheetId: string): TableStore;
-  shareWith(fileId: string, email: string): Promise<void>;
+  shareWith(fileId: string, email: string, message?: string): Promise<void>;
+  /** Resolves true if a permission was removed. */
+  revokeAccess(fileId: string, email: string): Promise<boolean>;
   now(): string;
 }
 
@@ -51,14 +53,15 @@ export function createAppServices(env: AppEnv): AppServices | null {
     myEmail: () => myEmail(f),
     findOwnFiles: () => findOwnFiles(f),
     createSpreadsheet: (kind, title) => createKakeiboSpreadsheet(f, kind, title),
-    pickHouseholdFile: () => {
+    pickHouseholdFile: (hint) => {
       const token = auth.token();
       if (token === null) return Promise.reject(new Error('ログインが必要です'));
-      return pickHouseholdFile(apiKey, appId, token);
+      return pickHouseholdFile(apiKey, appId, token, hint);
     },
     fileRole: (id) => fileRole(f, id),
     openStore: (id) => new SheetsTableStore(id, f),
-    shareWith: (id, email) => shareWith(f, id, email),
+    shareWith: (id, email, message) => shareWith(f, id, email, message),
+    revokeAccess: (id, email) => revokeAccess(f, id, email),
     now: nowIso,
   };
 }
@@ -66,7 +69,8 @@ export function createAppServices(env: AppEnv): AppServices | null {
 export type Phase = 'signedOut' | 'loading' | 'onboarding' | 'ready';
 
 export const NOT_HOUSEHOLD_MESSAGE = '家計のファイルではありません。家計の代表から共有されたファイルを選んでください';
-export const UNKNOWN_EMAIL_MESSAGE = '家計の代表に、設定画面であなたのメールアドレスを登録してもらってください';
+export const unknownEmailMessage = (email: string) =>
+  `${email} は、この家計のメンバーに登録されていません。登録したアカウントでログインし直すか、家計の代表に設定 → メンバーでこのアドレスを登録してもらってください`;
 
 export interface AppState {
   phase: Phase;
@@ -81,7 +85,7 @@ export interface AppState {
   /** Resolves false when the reload failed (the data on screen may be stale). */
   reload(): Promise<boolean>;
   createHousehold(householdName: string, displayName: string): Promise<boolean>;
-  joinHousehold(): Promise<boolean>;
+  joinHousehold(fileIdHint?: string): Promise<boolean>;
 }
 
 interface Loaded {
@@ -106,10 +110,19 @@ async function openHousehold(s: AppServices, householdId: string) {
 }
 
 /** Runs syncOnOpen on already-loaded data, writes its results and applies them in memory (no reload). */
-async function completeLoad(repos: Repos, personal: PersonalData, household: HouseholdData): Promise<Loaded> {
+async function completeLoad(s: AppServices, repos: Repos, personal: PersonalData, household: HouseholdData): Promise<Loaded> {
   const memberId = personal.settings.memberId;
-  const me = household.members.find((m) => m.id === memberId);
+  let me = household.members.find((m) => m.id === memberId);
   if (!me) throw new Error('家計ファイルにあなたのメンバー情報が見つかりません');
+  if (me.joinedAt === '') {
+    // Backfill my first-open time. Reload members fresh: others may have edited them meanwhile.
+    const joinedAt = s.now();
+    const fresh = (await repos.household.load()).members;
+    const members = fresh.map((m) => (m.id === memberId && m.joinedAt === '' ? { ...m, joinedAt } : m));
+    await repos.household.saveMembers(members);
+    household = { ...household, members };
+    me = members.find((m) => m.id === memberId) ?? me;
+  }
   const result = syncOnOpen(memberId, personal.transactions, household.transactions);
   await repos.personal.updateTransactions(result.personalUpdates);
   await repos.personal.addTransactions(result.personalAdds);
@@ -136,7 +149,7 @@ async function completeLoad(repos: Repos, personal: PersonalData, household: Hou
 async function loadExisting(s: AppServices, householdId: string, personalId: string): Promise<Loaded> {
   const p = await openPersonal(s, personalId);
   const h = await openHousehold(s, householdId);
-  return completeLoad({ personal: p.repo, household: h.repo }, p.data, h.data);
+  return completeLoad(s, { personal: p.repo, household: h.repo }, p.data, h.data);
 }
 
 export function useAppState(s: AppServices): AppState {
@@ -173,7 +186,7 @@ export function useAppState(s: AppServices): AppState {
         // Complete only if the household lists this member (else onboarding was interrupted).
         const h = await openHousehold(s, householdId);
         if (!h.data.members.some((m) => m.id === memberId)) continue;
-        const next = await completeLoad({ personal: p.repo, household: h.repo }, p.data, h.data);
+        const next = await completeLoad(s, { personal: p.repo, household: h.repo }, p.data, h.data);
         ids.current = { householdId, personalId: f.id };
         setLoaded(next);
         setPhase('ready');
@@ -209,7 +222,7 @@ export function useAppState(s: AppServices): AppState {
     await ensureSchema(pStore, PERSONAL_SHEETS);
     const repos = { household: new HouseholdRepo(hStore), personal: new PersonalRepo(pStore) };
     const group: Group = { id: randomId('g_'), name: displayName };
-    const member: Member = { id: randomId('m_'), name: displayName, email, groupId: group.id };
+    const member: Member = { id: randomId('m_'), name: displayName, email, groupId: group.id, joinedAt: s.now() };
     // Personal settings first: a file without them is skipped on the next start.
     await repos.personal.saveSettings({ householdId: hid, memberId: member.id });
     // Household settings before members: a member row never exists without the settings.
@@ -219,18 +232,19 @@ export function useAppState(s: AppServices): AppState {
     await finish(hid, pid);
   }), [s, guard, finish]);
 
-  const joinHousehold = useCallback(() => guard(async () => {
+  const joinHousehold = useCallback((fileIdHint?: string) => guard(async () => {
     setNotice(null);
-    const hid = await s.pickHouseholdFile();
+    const hid = await s.pickHouseholdFile(fileIdHint);
     if (!hid) return;
     // Never write into a file that is not a household file (the user may have picked any spreadsheet).
     if ((await s.fileRole(hid)) !== 'household') { setNotice(NOT_HOUSEHOLD_MESSAGE); return; }
     const hStore = s.openStore(hid);
     await ensureSchema(hStore, HOUSEHOLD_SHEETS);
-    const email = (await s.myEmail()).toLowerCase();
+    const rawEmail = await s.myEmail();
+    const email = rawEmail.toLowerCase();
     const members = (await new HouseholdRepo(hStore).load()).members;
     const me = members.find((m) => m.email.toLowerCase() === email);
-    if (!me) { setNotice(UNKNOWN_EMAIL_MESSAGE); return; }
+    if (!me) { setNotice(unknownEmailMessage(rawEmail)); return; }
     const pid = await s.createSpreadsheet('personal', `家計簿（個人）- ${me.name}`);
     const pStore = s.openStore(pid);
     await ensureSchema(pStore, PERSONAL_SHEETS);
