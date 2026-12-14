@@ -10,7 +10,7 @@ import { HouseholdRepo, PersonalRepo, type HouseholdData, type PersonalData } fr
 import { inviteText } from '../../src/ui/invite';
 import type { Account, Budget, ImportDefinition, Member, Rule } from '../../src/domain/types';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const me: Member = { id: 'm_1', name: '太郎', email: 'a@example.com', groupId: 'g_1', joinedAt: '' };
 const other: Member = { id: 'm_2', name: '花子', email: 'b@example.com', groupId: 'g_2', joinedAt: '' };
@@ -30,7 +30,7 @@ const URL_ = 'https://example.test/kakeibo/?join=HID1234567890&openExternalBrows
 
 async function setup(opts: {
   meAs?: Member; budgets?: Budget[]; rules?: Rule[]; members?: Member[]; share?: (e: string) => Promise<void>; accounts?: Account[];
-  revoke?: (e: string) => Promise<boolean>;
+  revoke?: (e: string) => Promise<boolean>; householdName?: string;
 } = {}) {
   const pStore = new MemoryTableStore();
   const hStore = new MemoryTableStore();
@@ -46,12 +46,16 @@ async function setup(opts: {
   ]);
   await household.saveBudgets(opts.budgets ?? []);
   await household.saveRules(opts.rules ?? []);
-  await household.saveSettings({ defaultGroupId: 'g_1', ownerMemberId: 'm_1' });
+  await household.saveSettings({ defaultGroupId: 'g_1', ownerMemberId: 'm_1', householdName: opts.householdName ?? '' });
   await personal.saveAccounts(opts.accounts ?? [acct]);
   await personal.saveDefinitions([customDef]);
   const init = { p: await personal.load(), h: await household.load() };
   const share = vi.fn(opts.share ?? (async () => {}));
-  const revoke = vi.fn(opts.revoke ?? (async () => true));
+  let membersAtRevoke = -1;
+  const revoke = vi.fn(async (e: string) => {
+    membersAtRevoke = (await household.load()).members.length;
+    return (opts.revoke ?? (async () => true))(e);
+  });
   const m = opts.meAs ?? me;
   function Harness() {
     const [d, setD] = useState<{ p: PersonalData; h: HouseholdData }>(init);
@@ -64,7 +68,7 @@ async function setup(opts: {
     );
   }
   render(<Harness />);
-  return { personal, household, share, revoke };
+  return { personal, household, share, revoke, membersAtRevoke: () => membersAtRevoke };
 }
 
 const sec = (name: string) => screen.getByRole('heading', { name }).closest('section') as HTMLElement;
@@ -124,10 +128,11 @@ describe('Settings', () => {
   const REVOKE_MSG = 'メンバーから外しましたが、ファイルの共有を解除できませんでした。Google ドライブで、このファイルの共有から b@example.com を外してください';
 
   it('removes a member after confirmation, then revokes access', async () => {
-    const { household, revoke } = await setup();
+    const { household, revoke, membersAtRevoke } = await setup();
     await removeOther();
     await waitFor(async () => expect((await household.load()).members.map((m) => m.id)).toEqual(['m_1']));
     await waitFor(() => expect(revoke).toHaveBeenCalledWith('b@example.com'));
+    expect(membersAtRevoke()).toBe(1);
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -176,20 +181,33 @@ describe('Settings', () => {
   it('copies the invite text', async () => {
     const writeText = vi.fn(async () => {});
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    await setup({ members: [me, invited] });
+    await setup({ members: [me, invited], householdName: '田中家' });
     fireEvent.click(within(row()).getByRole('button', { name: '招待文をコピー' }));
     await screen.findByText('コピーしました');
-    expect(writeText).toHaveBeenCalledWith(inviteText('', 'b@example.com', URL_));
-    vi.unstubAllGlobals();
+    expect(writeText).toHaveBeenCalledWith(inviteText('田中家', 'b@example.com', URL_));
   });
 
   it('sends the invite text via navigator.share', async () => {
     const share = vi.fn(async () => {});
     vi.stubGlobal('navigator', { ...navigator, share });
+    await setup({ members: [me, invited], householdName: '田中家' });
+    fireEvent.click(within(row()).getByRole('button', { name: '送る' }));
+    await waitFor(() => expect(share).toHaveBeenCalledWith({ text: inviteText('田中家', 'b@example.com', URL_) }));
+  });
+
+  it('shows an alert when navigator.share fails, but not on AbortError', async () => {
+    const share = vi.fn(async () => { throw new DOMException('x', 'NotAllowedError'); });
+    vi.stubGlobal('navigator', { ...navigator, share });
     await setup({ members: [me, invited] });
     fireEvent.click(within(row()).getByRole('button', { name: '送る' }));
-    await waitFor(() => expect(share).toHaveBeenCalledWith({ text: inviteText('', 'b@example.com', URL_) }));
-    vi.unstubAllGlobals();
+    await screen.findByText('送れませんでした。招待文をコピーして送ってください');
+    cleanup();
+    const abort = vi.fn(async () => { throw new DOMException('x', 'AbortError'); });
+    vi.stubGlobal('navigator', { ...navigator, share: abort });
+    await setup({ members: [me, invited] });
+    fireEvent.click(within(row()).getByRole('button', { name: '送る' }));
+    await waitFor(() => expect(abort).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('re-shares with the member email', async () => {

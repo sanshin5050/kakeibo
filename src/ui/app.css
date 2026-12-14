@@ -112,6 +112,7 @@ label.toggle { font-size: 0.8rem; color: var(--text-2); min-height: 44px; }
 form { display: flex; flex-direction: column; gap: 12px; }
 fieldset { border: 1px solid var(--border); border-radius: var(--radius-sm); margin: 0; padding: 4px 12px; min-width: 0; }
 .content ul:not([class]) > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 0; border-bottom: 1px solid var(--border); min-width: 0; }
+.content ul:not([class]) > li > .row { flex-basis: 100%; }
 .content ul:not([class]) > li:last-child { border-bottom: 0; }
 
 [role="alert"], .notice {
@@ -196,6 +197,7 @@ fieldset { border: 1px solid var(--border); border-radius: var(--radius-sm); mar
 .tx-amount { font-weight: 700; flex: none; }
 .tx-amount.plus { color: var(--text); }
 .badge { flex: none; margin-right: 6px; font-size: 0.7rem; padding: 0 6px; border-radius: 4px; border: 1px solid var(--border); color: var(--text-2); line-height: 1.5; }
+.badge.invited { border-color: var(--text-2); color: var(--text-2); }
 .badge.joined { border-color: var(--good); color: var(--good); }
 .tx.excluded .tx-main { color: var(--text-2); }
 .tx.excluded .tx-amount { font-weight: 400; }

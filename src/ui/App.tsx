@@ -47,12 +47,12 @@ function Configured({ services, joinHint }: { services: AppServices; joinHint: s
       )}
       {phase === 'loading' && state.error === null && <p>読み込み中…</p>}
       {phase === 'onboarding' && <Onboarding
-        state={{ ...state, createHousehold: (h, d) => { created.current = true; return state.createHousehold(h, d); } }}
+        state={{ ...state, createHousehold: async (h, d) => { created.current = true; const ok = await state.createHousehold(h, d); if (!ok) created.current = false; return ok; } }}
         joinHint={joinHint} />}
       {phase === 'ready' && state.me && state.household && state.personal && state.repos && (
         <Shell who={`${state.household.settings.householdName ?? ''} / ${state.me.name}`} tab={tab} onTab={setTab}>
           {otherHousehold && (
-            <div role="alert">
+            <div role="alert" class="alert">
               <p>この招待リンクは、いま開いている家計とは別の家計のものです。別の家計に参加するには、その家計に登録されたアカウントでログインしてください</p>
               <button type="button" onClick={() => setJoinDismissed(true)}>閉じる</button>
             </div>

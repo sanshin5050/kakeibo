@@ -212,8 +212,8 @@ function MembersSection({ me, members, groups, isRep, repos, share, revoke, invi
   async function sendInvite(m: Member) {
     try {
       await navigator.share({ text: textFor(m) });
-    } catch {
-      /* cancelled by the user */
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) ctl.fail('送れませんでした。招待文をコピーして送ってください');
     }
   }
   function reshare(m: Member) {
