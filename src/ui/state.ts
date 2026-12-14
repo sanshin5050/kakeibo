@@ -115,13 +115,13 @@ async function completeLoad(s: AppServices, repos: Repos, personal: PersonalData
   let me = household.members.find((m) => m.id === memberId);
   if (!me) throw new Error('家計ファイルにあなたのメンバー情報が見つかりません');
   if (me.joinedAt === '') {
-    // Backfill my first-open time. Reload members fresh: others may have edited them meanwhile.
-    const joinedAt = s.now();
-    const fresh = (await repos.household.load()).members;
-    const members = fresh.map((m) => (m.id === memberId && m.joinedAt === '' ? { ...m, joinedAt } : m));
-    await repos.household.saveMembers(members);
-    household = { ...household, members };
-    me = members.find((m) => m.id === memberId) ?? me;
+    // Backfill my first-open time, writing only my own row. It is bookkeeping: on failure keep going, retry next load.
+    const mine = { ...me, joinedAt: s.now() };
+    try {
+      await repos.household.updateMembers([mine]);
+      household = { ...household, members: household.members.map((m) => (m.id === memberId ? mine : m)) };
+      me = mine;
+    } catch { /* joinedAt stays '' for this session */ }
   }
   const result = syncOnOpen(memberId, personal.transactions, household.transactions);
   await repos.personal.updateTransactions(result.personalUpdates);

@@ -123,6 +123,14 @@ describe('shareWith message and revokeAccess', () => {
     expect(await revokeAccess(permFetch({}).fetchFn, 'F1', 'y@example.com')).toBe(false);
   });
 
+  it('revokeAccess treats a 404 on DELETE as already removed', async () => {
+    const fetchFn = async (_u: string, init?: RequestInit) =>
+      init?.method === 'DELETE'
+        ? new Response('{}', { status: 404 })
+        : new Response(JSON.stringify({ permissions: [{ id: 'p2', emailAddress: 'a@example.com', role: 'writer' }] }));
+    expect(await revokeAccess(fetchFn, 'F1', 'a@example.com')).toBe(true);
+  });
+
   it('revokeAccess throws on a non-OK list response', async () => {
     const r = permFetch({ error: { message: 'denied' } }, 403);
     await expect(revokeAccess(r.fetchFn, 'F1', 'a@example.com')).rejects.toThrow(/403.*denied/);

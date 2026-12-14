@@ -151,6 +151,8 @@ export class HouseholdRepo extends Repo {
   updateTransactions(t: HouseholdTransaction[]): Promise<void> { return this.update(HOUSEHOLD_TRANSACTIONS, t); }
   deleteTransactions(ids: string[]): Promise<void> { return this.remove(HOUSEHOLD_TRANSACTIONS, ids); }
   saveMembers(m: Member[]): Promise<void> { return this.sync(MEMBERS, m); }
+  /** Rewrites only the given members' rows (matched by id); other rows are untouched. */
+  updateMembers(m: Member[]): Promise<void> { return this.update(MEMBERS, m); }
   saveGroups(g: Group[]): Promise<void> { return this.sync(GROUPS, g); }
   saveCategories(c: CategoryMajor[]): Promise<void> { return this.replace(CATEGORIES, c, ['大項目']); }
   saveBudgets(b: Budget[]): Promise<void> { return this.replace(BUDGETS, b, ['月', '担当グループ', '大項目']); }

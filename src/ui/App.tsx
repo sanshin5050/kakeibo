@@ -16,12 +16,13 @@ function Configured({ services, joinHint }: { services: AppServices; joinHint: s
   const { phase } = state;
   const [tab, setTab] = useState<Tab>('家計');
   useEffect(() => {
-    if (phase !== 'ready' || !joinHint) return;
+    if (phase !== 'ready' || !new URLSearchParams(location.search).has('join')) return;
     const u = new URL(location.href);
     u.searchParams.delete('join');
     u.searchParams.delete('openExternalBrowser');
     history.replaceState(null, '', u.pathname + u.search + u.hash);
-  }, [phase, joinHint]);
+  }, [phase]);
+  const otherHousehold = phase === 'ready' && !!joinHint && state.personal !== null && state.personal.settings.householdId !== joinHint;
   return (
     <main class="app">
       {phase !== 'ready' && <h1 class="app-title">家計簿</h1>}
@@ -44,6 +45,9 @@ function Configured({ services, joinHint }: { services: AppServices; joinHint: s
       {phase === 'onboarding' && <Onboarding state={state} joinHint={joinHint} />}
       {phase === 'ready' && state.me && state.household && state.personal && state.repos && (
         <Shell who={`${state.household.settings.householdName ?? ''} / ${state.me.name}`} tab={tab} onTab={setTab}>
+          {otherHousehold && (
+            <p role="alert">この招待リンクは、いま開いている家計とは別の家計のものです。別の家計に参加するには、その家計に登録されたアカウントでログインしてください</p>
+          )}
           {tab === '取り込み' ? (
             <Import
               me={state.me} personal={state.personal} household={state.household} repos={state.repos}

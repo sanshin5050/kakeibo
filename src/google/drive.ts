@@ -69,7 +69,8 @@ export async function revokeAccess(fetchFn: FetchFn, fileId: string, email: stri
   const hits = (data.permissions ?? []).filter(
     (p) => p.role !== 'owner' && p.emailAddress?.toLowerCase() === target);
   for (const p of hits) {
-    await check(await fetchFn(`${base}/${encodeURIComponent(p.id)}`, { method: 'DELETE' })); // 204, no body
+    const del = await fetchFn(`${base}/${encodeURIComponent(p.id)}`, { method: 'DELETE' }); // 204, no body
+    if (del.status !== 404) await check(del); // already gone counts as removed
   }
   return hits.length > 0;
 }

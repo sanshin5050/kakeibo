@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/ui/App';
 import type { AppServices } from '../../src/ui/state';
 import type { Auth, AuthState } from '../../src/google/auth';
@@ -315,6 +315,8 @@ describe('onboarding', () => {
     await screen.findByText('招待された家計に参加します。');
     fireEvent.click(screen.getByRole('button', { name: '家計に参加する' }));
     await waitFor(() => expect(f.hints).toEqual(['HINT1234567890']));
+    expect(f.files).toHaveLength(0);
+    expect(screen.getByText('招待された家計に参加します。')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '自分で新しく家計を作る' }));
     expect(screen.getByLabelText('世帯名')).toBeTruthy();
   });
@@ -366,5 +368,81 @@ describe('onboarding', () => {
     await screen.findByText(/田中家/);
     const hh = await new HouseholdRepo(f.stores.get('F1')!).load();
     expect(hh.members[0].joinedAt).not.toBe('');
+  });
+
+  it('backfill writes only my own row (a concurrent edit to another member is not reverted)', async () => {
+    const { f, hr } = await seedExisting('');
+    const hid = 'F1';
+    const store = f.stores.get(hid)!;
+    const updates: string[][] = [];
+    const orig = store.updateById.bind(store);
+    store.updateById = async (sheet, idCol, rows) => {
+      if (sheet === 'メンバー') updates.push(rows.map((r) => r[idCol]));
+      await orig(sheet, idCol, rows);
+    };
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/田中家/);
+    expect(updates).toEqual([['m_1']]);
+    expect((await hr.load()).members.find((m) => m.id === 'm_1')!.joinedAt).toBe('2026-12-13T00:00:00.000Z');
+  });
+
+  it('a failing joinedAt write still reaches ready', async () => {
+    const { f } = await seedExisting('');
+    const store = f.stores.get('F1')!;
+    store.updateById = async () => { throw new Error('members write failed'); };
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/田中家/);
+    expect(screen.queryByText(/members write failed/)).toBeNull();
+  });
+
+  it('warns when the invite link is for a different household than the loaded one', async () => {
+    const { f } = await seedExisting('2026-01-01T00:00:00.000Z');
+    render(<App services={f.services} joinHint="OTHERHOUSEHOLD123" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/この招待リンクは、いま開いている家計とは別の家計のものです/);
+  });
+
+  it('no mismatch warning when the hint is the loaded household', async () => {
+    const { f } = await seedExisting('2026-01-01T00:00:00.000Z');
+    render(<App services={f.services} joinHint="F1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/田中家/);
+    expect(screen.queryByText(/別の家計のものです/)).toBeNull();
+  });
+
+  it('strips join and openExternalBrowser from the URL once ready, keeping other params and hash', async () => {
+    const { f } = await seedExisting('2026-01-01T00:00:00.000Z');
+    window.history.replaceState(null, '', '/kakeibo/?x=1&join=HINT1234567890&openExternalBrowser=1#h');
+    const spy = vi.spyOn(window.history, 'replaceState');
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/田中家/);
+    await waitFor(() => expect(spy).toHaveBeenCalledWith(null, '', '/kakeibo/?x=1#h'));
+    spy.mockRestore();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('also strips a malformed join param', async () => {
+    const { f } = await seedExisting('2026-01-01T00:00:00.000Z');
+    window.history.replaceState(null, '', '/?join=<bad>');
+    const spy = vi.spyOn(window.history, 'replaceState');
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/田中家/);
+    await waitFor(() => expect(spy).toHaveBeenCalledWith(null, '', '/'));
+    spy.mockRestore();
+  });
+
+  it('shows the in-app browser alert only while signed out', async () => {
+    const f = fakeServices();
+    const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone) Safari Line/14.3.0');
+    render(<App services={f.services} />);
+    expect(screen.getByText(/LINE などのアプリの中のブラウザでは Google にログインできません/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByRole('button', { name: '家計を作る' });
+    expect(screen.queryByText(/LINE などのアプリの中のブラウザ/)).toBeNull();
+    ua.mockRestore();
   });
 });
