@@ -118,7 +118,7 @@ async function completeLoad(s: AppServices, repos: Repos, personal: PersonalData
     // Backfill my first-open time, writing only my own row. It is bookkeeping: on failure keep going, retry next load.
     const mine = { ...me, joinedAt: s.now() };
     try {
-      await repos.household.updateMembers([mine]);
+      await repos.household.setJoinedAt(mine.id, mine.joinedAt);
       household = { ...household, members: household.members.map((m) => (m.id === memberId ? mine : m)) };
       me = mine;
     } catch { /* joinedAt stays '' for this session */ }
@@ -176,6 +176,8 @@ export function useAppState(s: AppServices): AppState {
 
   const start = useCallback(() => guard(async () => {
     setPhase('loading');
+    setNotice(null);
+    let skippedBroken = false;
     // findOwnFiles lists in Drive's order; the first personal file is used.
     const files = await s.findOwnFiles();
     // Skip incomplete personal files (left behind by an interrupted onboarding).
@@ -184,7 +186,16 @@ export function useAppState(s: AppServices): AppState {
       const { householdId, memberId } = p.data.settings;
       if (householdId && memberId) {
         // Complete only if the household lists this member (else onboarding was interrupted).
-        const h = await openHousehold(s, householdId);
+        let h: Awaited<ReturnType<typeof openHousehold>>;
+        try {
+          h = await openHousehold(s, householdId);
+        } catch (e) {
+          // Gone or no longer shared with me (e.g. removed as a member): skip this personal file.
+          // Other errors (network, quota) still surface, so a transient failure never leads to a duplicate household.
+          if (!/\b(403|404)\b/.test(e instanceof Error ? e.message : '')) throw e;
+          skippedBroken = true;
+          continue;
+        }
         if (!h.data.members.some((m) => m.id === memberId)) continue;
         const next = await completeLoad(s, { personal: p.repo, household: h.repo }, p.data, h.data);
         ids.current = { householdId, personalId: f.id };
@@ -193,6 +204,7 @@ export function useAppState(s: AppServices): AppState {
         return;
       }
     }
+    if (skippedBroken) setNotice('以前の家計ファイルを開けませんでした。メンバーから外された可能性があります。新しく家計を作るか、招待されたファイルで参加してください');
     setPhase('onboarding');
   }), [s, guard, finish]);
 

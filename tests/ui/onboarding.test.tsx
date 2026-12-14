@@ -387,6 +387,42 @@ describe('onboarding', () => {
     expect((await hr.load()).members.find((m) => m.id === 'm_1')!.joinedAt).toBe('2026-12-13T00:00:00.000Z');
   });
 
+  it('backfill writes only the 参加日時 cell', async () => {
+    const { f } = await seedExisting('');
+    const store = f.stores.get('F1')!;
+    const keys: string[][] = [];
+    const orig = store.updateById.bind(store);
+    store.updateById = async (sheet, idCol, rows) => {
+      if (sheet === 'メンバー') keys.push(Object.keys(rows[0]).sort());
+      await orig(sheet, idCol, rows);
+    };
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/田中家/);
+    expect(keys).toEqual([['メンバーID', '参加日時'].sort()]);
+  });
+
+  it('a household file that cannot be opened is skipped: onboarding with a notice, and a new household wins next start', async () => {
+    const { f } = await seedExisting('2026-01-01T00:00:00.000Z');
+    const realOpen = f.services.openStore;
+    f.services.openStore = (id) => {
+      if (id === 'F1') throw new Error('Sheets API error 404: not found');
+      return realOpen(id);
+    };
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText('以前の家計ファイルを開けませんでした。メンバーから外された可能性があります。新しく家計を作るか、招待されたファイルで参加してください');
+    expect(screen.queryByText(/Sheets API error/)).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: '家計を作る' }));
+    fireEvent.input(screen.getByLabelText('世帯名'), { target: { value: '佐藤家' } });
+    fireEvent.input(screen.getByLabelText('あなたの表示名'), { target: { value: 'さと' } });
+    fireEvent.click(screen.getByRole('button', { name: '作成する' }));
+    await screen.findByText(/佐藤家/);
+    cleanup();
+    render(<App services={f.services} />);
+    await screen.findByText(/佐藤家/);
+  });
+
   it('a failing joinedAt write still reaches ready', async () => {
     const { f } = await seedExisting('');
     const store = f.stores.get('F1')!;

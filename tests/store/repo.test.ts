@@ -12,6 +12,24 @@ const tx = (id: string, over: Partial<Transaction> = {}): Transaction => ({
   source: 'manual', sourceRef: '', dedupKey: id, memo: '', updatedAt: '2026-01-05T00:00:00Z', ...over,
 });
 
+describe('members joinedAt ownership', () => {
+  it('saveMembers does not overwrite a joinedAt written by another instance, but appended rows carry it', async () => {
+    const store = new MemoryTableStore();
+    await ensureSchema(store, HOUSEHOLD_SHEETS);
+    const a = new HouseholdRepo(store);
+    const b = new HouseholdRepo(store);
+    const m1 = { id: 'm1', name: 'A', email: 'a@x', groupId: 'g1', joinedAt: '' };
+    await a.saveMembers([m1]);
+    await b.setJoinedAt('m1', '2026-12-01T00:00:00.000Z');
+    // Stale instance A still believes joinedAt is ''.
+    const m2 = { id: 'm2', name: 'B', email: 'b@x', groupId: 'g1', joinedAt: '2026-12-02T00:00:00.000Z' };
+    await a.saveMembers([{ ...m1, name: 'A2' }, m2]);
+    const got = (await new HouseholdRepo(store).load()).members;
+    expect(got.find((m) => m.id === 'm1')).toMatchObject({ name: 'A2', joinedAt: '2026-12-01T00:00:00.000Z' });
+    expect(got.find((m) => m.id === 'm2')!.joinedAt).toBe('2026-12-02T00:00:00.000Z');
+  });
+});
+
 describe('repos', () => {
   it('repo load on empty store returns defaults without writing', async () => {
     const s = new MemoryTableStore();

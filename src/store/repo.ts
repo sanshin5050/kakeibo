@@ -48,9 +48,13 @@ abstract class Repo {
   }
 
   /** Updates rows by id; the store keeps cells of columns this app does not know. */
-  protected async update<T>(def: SheetDef, items: T[]): Promise<void> {
+  protected async update<T>(def: SheetDef, items: T[], skipHeaders: string[] = []): Promise<void> {
     if (items.length === 0) return;
-    await this.store.updateById(def.name, def.idHeader as string, items.map((o) => toRow(def, o)));
+    await this.store.updateById(def.name, def.idHeader as string, items.map((o) => {
+      const row = toRow(def, o);
+      for (const h of skipHeaders) delete row[h];
+      return row;
+    }));
   }
 
   protected async remove(def: SheetDef, ids: string[]): Promise<void> {
@@ -62,14 +66,14 @@ abstract class Repo {
    * Makes an id-keyed sheet match `items`: updates existing ids (person-added columns kept),
    * appends new ids, deletes ids no longer present.
    */
-  protected async sync<T extends { id: string }>(def: SheetDef, items: T[]): Promise<void> {
+  protected async sync<T extends { id: string }>(def: SheetDef, items: T[], skipOnUpdate: string[] = []): Promise<void> {
     const idHeader = def.idHeader as string;
     const header = await this.store.readHeader(def.name);
     const at = header.indexOf(idHeader);
     const have = new Set((await this.store.readAll(def.name)).map((r) => r[at]).filter((x) => x !== ''));
     const keep = new Set(items.map((o) => o.id));
     const gone = [...have].filter((id) => !keep.has(id));
-    await this.update(def, items.filter((o) => have.has(o.id)));
+    await this.update(def, items.filter((o) => have.has(o.id)), skipOnUpdate);
     await this.add(def, items.filter((o) => !have.has(o.id)));
     await this.remove(def, gone);
   }
@@ -150,8 +154,13 @@ export class HouseholdRepo extends Repo {
   addTransactions(t: HouseholdTransaction[]): Promise<void> { return this.add(HOUSEHOLD_TRANSACTIONS, t); }
   updateTransactions(t: HouseholdTransaction[]): Promise<void> { return this.update(HOUSEHOLD_TRANSACTIONS, t); }
   deleteTransactions(ids: string[]): Promise<void> { return this.remove(HOUSEHOLD_TRANSACTIONS, ids); }
-  saveMembers(m: Member[]): Promise<void> { return this.sync(MEMBERS, m); }
+  /** 参加日時 is owned by each member's own client: only appended rows carry it, updated rows keep the sheet's value. */
+  saveMembers(m: Member[]): Promise<void> { return this.sync(MEMBERS, m, ['参加日時']); }
   /** Rewrites only the given members' rows (matched by id); other rows are untouched. */
+  /** Writes only the 参加日時 cell of one member. */
+  setJoinedAt(id: string, joinedAt: string): Promise<void> {
+    return this.store.updateById(MEMBERS.name, 'メンバーID', [{ 'メンバーID': id, '参加日時': joinedAt }]);
+  }
   updateMembers(m: Member[]): Promise<void> { return this.update(MEMBERS, m); }
   saveGroups(g: Group[]): Promise<void> { return this.sync(GROUPS, g); }
   saveCategories(c: CategoryMajor[]): Promise<void> { return this.replace(CATEGORIES, c, ['大項目']); }

@@ -169,6 +169,7 @@ function MembersSection({ me, members, groups, isRep, repos, share, revoke, invi
       return;
     }
     void ctl.run(async () => {
+      // Both loads below come from the last reload (the store's read cache), so the guards are only as fresh as that.
       const before = (await repos.household.load()).members;
       if (before.some((m) => m.email.toLowerCase() === addr.toLowerCase())) throw new Error('このメールアドレスはすでにメンバーです');
       await share(addr);
@@ -193,7 +194,9 @@ function MembersSection({ me, members, groups, isRep, repos, share, revoke, invi
       await repos.household.saveMembers(fresh.filter((x) => x.id !== m.id));
       setConfirming(null);
       try {
-        await revoke(m.email);
+        if (!(await revoke(m.email))) {
+          ctl.fail(`メンバーから外しました。ファイルの共有が見つからなかったので、Google ドライブで共有に ${m.email} の人が残っていないか確認してください`);
+        }
       } catch {
         ctl.fail(`メンバーから外しましたが、ファイルの共有を解除できませんでした。Google ドライブで、このファイルの共有から ${m.email} を外してください`);
       }

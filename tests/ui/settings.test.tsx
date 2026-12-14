@@ -143,11 +143,11 @@ describe('Settings', () => {
     expect((await household.load()).members.map((m) => m.id)).toEqual(['m_1']);
   });
 
-  it('revoke resolving false shows no alert', async () => {
+  it('revoke resolving false tells the rep to check the Drive sharing', async () => {
     const { revoke } = await setup({ revoke: async () => false });
     await removeOther();
     await waitFor(() => expect(revoke).toHaveBeenCalled());
-    expect(screen.queryByRole('alert')).toBeNull();
+    await screen.findByText('メンバーから外しました。ファイルの共有が見つからなかったので、Google ドライブで共有に b@example.com の人が残っていないか確認してください');
   });
 
   const invited: Member = { ...other, joinedAt: '' };
