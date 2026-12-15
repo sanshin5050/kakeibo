@@ -5,6 +5,7 @@ import type { Account, AccountType, Budget, CategoryMajor, Group, Kind, Member, 
 import { effectiveBudgets } from '../../domain/budget';
 import { BUILTIN_DEFINITIONS } from '../../import/builtin';
 import { RAKUTEN_SEC_ID, RAKUTEN_SEC_NAME } from '../../import/rakutenSec';
+import { parseSharedIds } from '../../store/assetShare';
 import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '../../store/repo';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { TypeSelect } from '../components/MfMapping';
@@ -64,6 +65,7 @@ export function Settings({ me, personal, household, repos, share, revoke, invite
       {error !== null && <p role="alert">{error}</p>}
       {note !== null && <p role="status">{note}</p>}
       <AccountsSection me={me} personal={personal} members={members} repos={repos} ctl={ctl} />
+      <AssetShareSection me={me} personal={personal} members={members} repos={repos} ctl={ctl} />
       <MembersSection me={me} members={members} groups={groups} isRep={isRep} repos={repos} share={share} revoke={revoke} inviteUrl={inviteUrl}
         householdName={household.settings.householdName ?? ''} ctl={ctl} />
       <GroupsSection groups={groups} repos={repos} ctl={ctl} />
@@ -143,6 +145,45 @@ function AccountsSection({ me, personal, members, repos, ctl }: {
   );
 }
 
+function AssetShareSection({ me, personal, members, repos, ctl }: {
+  me: Member; personal: PersonalData; members: Member[]; repos: SettingsProps['repos']; ctl: Ctl;
+}) {
+  const own = personal.accounts.filter((a) => a.ownerId === me.id);
+  const shared = new Set(parseSharedIds(personal.settings));
+  const others = members.filter((m) => m.id !== me.id).map((m) => m.name);
+  function toggle(id: string, on: boolean) {
+    void ctl.run(async () => {
+      // Read the list fresh: the one on screen may be older than the file.
+      const ids = new Set(parseSharedIds((await repos.personal.load()).settings));
+      if (on) ids.add(id); else ids.delete(id);
+      await repos.personal.saveSettings({ sharedAccountIds: JSON.stringify([...ids]) });
+      // The reload after this (ctl.run) copies or removes the balances in the household file.
+    });
+  }
+  return (
+    <section>
+      <h2>資産の共有</h2>
+      <p>
+        オンにした口座の残高と、これまでの推移が、この家計の全員{others.length > 0 ? `（${others.join('、')}）` : ''}に見えます。
+        収入や明細は見えません。初期設定はすべてオフです。
+      </p>
+      <p class="muted">オフにすると共有用の写しは消えますが、Google スプレッドシートの変更履歴には、前の内容が残る可能性があります。</p>
+      {own.length === 0 && <p class="muted">共有できる口座がありません</p>}
+      <ul>
+        {own.map((a) => (
+          <li key={a.id}>
+            <label>
+              <input type="checkbox" checked={shared.has(a.id)} disabled={ctl.busy}
+                onChange={(e) => toggle(a.id, (e.target as HTMLInputElement).checked)} />
+              {' '}{a.name}
+            </label>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function GroupSelect({ label, value, groups, disabled, onChange }: {
   label: string; value: string; groups: Group[]; disabled: boolean; onChange: (v: string) => void;
 }) {
@@ -198,13 +239,23 @@ function MembersSection({ me, members, groups, isRep, repos, share, revoke, invi
       if (fresh.length <= 1) throw new Error('最後のメンバーは外せません');
       await repos.household.saveMembers(fresh.filter((x) => x.id !== m.id));
       setConfirming(null);
+      const notes: string[] = [];
+      // Their shared balances go too. If this fails the removal still stands; say so.
+      try {
+        const h = await repos.household.load();
+        await repos.household.deleteSharedBalances(h.sharedBalances.filter((b) => b.ownerId === m.id).map((b) => b.id));
+        await repos.household.deleteSharedAccounts(h.sharedAccounts.filter((a) => a.ownerId === m.id).map((a) => a.id));
+      } catch {
+        notes.push(`メンバーから外しましたが、${m.name}さんが共有していた残高を家計ファイルから消せませんでした。Google スプレッドシートの「共有残高」「共有口座」シートから ${m.name}さんの行を消してください`);
+      }
       try {
         if (!(await revoke(m.email))) {
-          ctl.fail(`メンバーから外しました。ファイルの共有が見つからなかったので、Google ドライブで共有に ${m.email} の人が残っていないか確認してください`);
+          notes.push(`メンバーから外しました。ファイルの共有が見つからなかったので、Google ドライブで共有に ${m.email} の人が残っていないか確認してください`);
         }
       } catch {
-        ctl.fail(`メンバーから外しましたが、ファイルの共有を解除できませんでした。Google ドライブで、このファイルの共有から ${m.email} を外してください`);
+        notes.push(`メンバーから外しましたが、ファイルの共有を解除できませんでした。Google ドライブで、このファイルの共有から ${m.email} を外してください`);
       }
+      if (notes.length > 0) ctl.fail(notes.join('\n'));
     });
   }
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';

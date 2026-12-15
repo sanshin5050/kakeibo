@@ -6,7 +6,7 @@ import { MemoryTableStore } from '../../src/store/memoryStore';
 import { ensureSchema } from '../../src/store/ensureSchema';
 import { HOUSEHOLD_SHEETS, PERSONAL_SHEETS } from '../../src/store/schema';
 import { HouseholdRepo, PersonalRepo, type HouseholdData, type PersonalData } from '../../src/store/repo';
-import type { Budget, HouseholdTransaction, Member, Rule, Transaction } from '../../src/domain/types';
+import type { Budget, HouseholdTransaction, Member, Rule, SharedAccount, SharedBalance, Transaction } from '../../src/domain/types';
 
 afterEach(cleanup);
 
@@ -28,7 +28,8 @@ function htx(id: string, over: Partial<HouseholdTransaction> = {}): HouseholdTra
   return { ...(rest as Omit<Transaction, 'kind' | 'household'>), ownerId: 'm_1', registeredBy: 'm_1', excluded: false, ...over };
 }
 
-async function setup(opts: { htxs: HouseholdTransaction[]; ptxs?: Transaction[]; rules?: Rule[]; extraBudgets?: Budget[] }) {
+async function setup(opts: { htxs: HouseholdTransaction[]; ptxs?: Transaction[]; rules?: Rule[]; extraBudgets?: Budget[];
+  shared?: { accounts: SharedAccount[]; balances: SharedBalance[] } }) {
   const pStore = new MemoryTableStore();
   const hStore = new MemoryTableStore();
   await ensureSchema(pStore, PERSONAL_SHEETS);
@@ -45,6 +46,10 @@ async function setup(opts: { htxs: HouseholdTransaction[]; ptxs?: Transaction[];
   await household.saveBudgets([{ month: '2026-12', groupId: 'g_1', amount: 10000, major: '' }, ...(opts.extraBudgets ?? [])]);
   await household.saveSettings({ defaultGroupId: 'g_1' });
   if (opts.rules) await household.saveRules(opts.rules);
+  if (opts.shared) {
+    await household.addSharedAccounts(opts.shared.accounts);
+    await household.addSharedBalances(opts.shared.balances);
+  }
   await household.addTransactions(opts.htxs);
   await personal.addTransactions(opts.ptxs ?? []);
   const init = { p: await personal.load(), h: await household.load() };
@@ -246,5 +251,45 @@ describe('Household screen', () => {
     const { view } = await setup({ htxs: [htx('t1', { merchantRaw: evil, merchant: evil })] });
     expect(screen.getByText(evil)).toBeTruthy();
     expect(view.container.querySelector('img')).toBeNull();
+  });
+});
+
+describe('Household assets view', () => {
+  const sa = (id: string, name: string, ownerId: string): SharedAccount => ({ id, name, type: 'bank', ownerId });
+  const sb = (accountId: string, date: string, balance: number, ownerId: string): SharedBalance =>
+    ({ id: `${accountId}|${date}`, accountId, date, balance, ownerId });
+  const shared = {
+    accounts: [sa('a1', '銀行A', 'm_1'), sa('a2', '銀行B', 'm_1'), sa('a3', '銀行C', 'm_2')],
+    balances: [sb('a1', '2026-12-10', 500000, 'm_1'), sb('a1', '2026-11-30', 400000, 'm_1'), sb('a3', '2026-12-01', 800000, 'm_2')],
+  };
+
+  it('has no switch while nothing is shared', async () => {
+    await setup({ htxs: [] });
+    expect(screen.queryByRole('button', { name: '資産' })).toBeNull();
+  });
+
+  it('shows total, per person subtotal, as-of dates and an account without a balance', async () => {
+    await setup({ htxs: [], shared });
+    fireEvent.click(screen.getByRole('button', { name: '資産' }));
+    expect(screen.getByText('世帯の資産').nextSibling?.textContent).toBe('¥1,300,000');
+    expect(screen.getByText('共有されている口座だけの合計です')).toBeTruthy();
+    expect(screen.getByText('銀行A').closest('li')?.textContent).toContain('¥500,000');
+    expect(screen.getByText('銀行A').closest('li')?.textContent).toContain('12月10日時点');
+    expect(screen.getByText('銀行B').closest('li')?.textContent).toContain('残高なし');
+    expect(screen.getByRole('heading', { name: '花子' }).parentElement?.textContent).toContain('¥800,000');
+    expect(screen.getByLabelText('過去12か月の世帯の資産の推移')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '支出' }));
+    expect(screen.getByLabelText('担当グループ別')).toBeTruthy();
+  });
+
+  it('ignores tampered rows: unknown owner, mismatched balance owner, duplicate ids', async () => {
+    await setup({ htxs: [], shared: {
+      accounts: [...shared.accounts, sa('z', 'ゴースト口座', 'm_gone'), sa('a1', '銀行A（複製）', 'm_2')],
+      balances: [...shared.balances, sb('z', '2026-12-01', 9_000_000, 'm_gone'), sb('a3', '2026-12-05', 7_000_000, 'm_1')],
+    } });
+    fireEvent.click(screen.getByRole('button', { name: '資産' }));
+    expect(screen.getByText('世帯の資産').nextSibling?.textContent).toBe('¥1,300,000');
+    expect(screen.queryByText('ゴースト口座')).toBeNull();
+    expect(screen.queryByText('銀行A（複製）')).toBeNull();
   });
 });

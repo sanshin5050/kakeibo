@@ -54,6 +54,12 @@ function Configured({ services, joinHint }: { services: AppServices; joinHint: s
           {phase === 'loading' && <button type="button" onClick={() => services.logout()}>別のアカウントでログイン</button>}
         </div>
       )}
+      {phase === 'ready' && state.shareFailed && (
+        <div role="alert" class="alert">
+          <p>資産の共有を更新できませんでした。前の内容が、この家計の全員に見えたままの可能性があります</p>
+          <button type="button" disabled={state.busy} onClick={() => void state.reload()}>再読み込み</button>
+        </div>
+      )}
       {phase === 'signedOut' && (
         <div class="stack-col">
           {isInAppBrowser(navigator.userAgent) && (

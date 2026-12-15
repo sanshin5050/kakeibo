@@ -105,6 +105,12 @@ export const SETTINGS = def('設定', [c('キー', 'key'), c('値', 'value')]);
 export const HOUSEHOLD_TRANSACTIONS = def('明細', [
   ...commonTxHead, ...commonTxTail, c('持ち主', 'ownerId'), c('登録者', 'registeredBy'), c('除外', 'excluded', bool),
 ], '明細ID');
+export const SHARED_ACCOUNTS = def('共有口座', [
+  c('口座ID', 'id'), c('名前', 'name'), c('種類', 'type', accountType), c('持ち主', 'ownerId'),
+], '口座ID');
+export const SHARED_BALANCES = def('共有残高', [
+  c('残高ID', 'id'), c('口座', 'accountId'), c('日付', 'date'), c('残高', 'balance', int), c('持ち主', 'ownerId'),
+], '残高ID');
 export const MEMBERS = def('メンバー', [
   c('メンバーID', 'id'), c('表示名', 'name'), c('メール', 'email'), c('担当グループ', 'groupId'), c('参加日時', 'joinedAt'),
 ], 'メンバーID');
@@ -125,7 +131,7 @@ export const PERSONAL_SHEETS: Record<string, string[]> = headers([
   PERSONAL_TRANSACTIONS, ACCOUNTS, BALANCES, IMPORT_LOG, DEFINITIONS, SETTINGS,
 ]);
 export const HOUSEHOLD_SHEETS: Record<string, string[]> = headers([
-  HOUSEHOLD_TRANSACTIONS, MEMBERS, GROUPS, CATEGORIES, BUDGETS, RULES, SETTINGS,
+  HOUSEHOLD_TRANSACTIONS, MEMBERS, GROUPS, CATEGORIES, BUDGETS, RULES, SETTINGS, SHARED_ACCOUNTS, SHARED_BALANCES,
 ]);
 
 /** Object -> keyed row (header name -> cell string). Throws on values that cannot be encoded. */

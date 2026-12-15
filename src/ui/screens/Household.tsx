@@ -7,6 +7,7 @@ import { BudgetBars } from '../components/BudgetBars';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { TrendChart } from '../components/TrendChart';
 import { CategoryMeter, type MeterRow } from '../components/CategoryMeter';
+import { HouseholdAssets } from './HouseholdAssets';
 import { MonthBar } from '../components/MonthBar';
 import { TxList, yen } from '../components/TxList';
 import { diffLabel, shiftMonth } from '../view';
@@ -47,6 +48,7 @@ export function Household({ me, personal, household, repos, now, onDone }: House
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [prompt, setPrompt] = useState<Prompt | null>(null);
+  const [view, setView] = useState<'支出' | '資産'>('支出');
   const { members, groups, categories, budgets, rules, transactions } = household;
   const defaultGroupId = household.settings.defaultGroupId ?? '';
   const groupName = (id: string) => groups.find((g) => g.id === id)?.name ?? id;
@@ -162,8 +164,20 @@ export function Household({ me, personal, household, repos, now, onDone }: House
   const clearFilter = () => { setOnlyUnclassified(false); setMajorFilter(null); };
   const activeFilter = onlyUnclassified ? '未分類' : majorFilter;
 
+  // The switch exists only while something is shared; if that stops while on 資産, show 支出.
+  const hasShared = household.sharedAccounts.length > 0;
+  const seg = hasShared && (
+    <div class="seg" role="group" aria-label="表示の切り替え">
+      {(['支出', '資産'] as const).map((v) => (
+        <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{v}</button>
+      ))}
+    </div>
+  );
+  if (hasShared && view === '資産') return <>{seg}<HouseholdAssets household={household} now={now} /></>;
+
   return (
     <>
+      {seg}
       <MonthBar month={month} onChange={(m) => { setMonth(m); clearFilter(); }} />
       {error !== null && <p role="alert">{error}</p>}
       <section class="two-col">

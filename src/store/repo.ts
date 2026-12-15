@@ -1,11 +1,12 @@
 import { DEFAULT_MAJORS } from '../domain/categories';
 import type {
-  Account, Budget, CategoryMajor, Group, HouseholdTransaction, ImportDefinition, Member, Rule, Transaction,
+  Account, Budget, CategoryMajor, Group, HouseholdTransaction, ImportDefinition, Member, Rule, SharedAccount, SharedBalance,
+  Transaction,
 } from '../domain/types';
 import type { TableStore } from './tableStore';
 import {
   ACCOUNTS, BALANCES, BUDGETS, CATEGORIES, DEFINITIONS, GROUPS, HOUSEHOLD_TRANSACTIONS, IMPORT_LOG, MEMBERS,
-  PERSONAL_TRANSACTIONS, RULES, SETTINGS, fromRow, toCells, toRow, type SheetDef,
+  PERSONAL_TRANSACTIONS, RULES, SETTINGS, SHARED_ACCOUNTS, SHARED_BALANCES, fromRow, toCells, toRow, type SheetDef,
 } from './schema';
 
 export interface BalanceEntry { accountId: string; date: string; balance: number }
@@ -18,6 +19,7 @@ export interface PersonalData {
 export interface HouseholdData {
   transactions: HouseholdTransaction[]; members: Member[]; groups: Group[]; categories: CategoryMajor[];
   budgets: Budget[]; rules: Rule[]; settings: Record<string, string>;
+  sharedAccounts: SharedAccount[]; sharedBalances: SharedBalance[];
 }
 
 abstract class Repo {
@@ -149,6 +151,8 @@ export class HouseholdRepo extends Repo {
       budgets: await this.read<Budget>(BUDGETS, s),
       rules: await this.read<Rule>(RULES, s),
       settings: await this.readSettings(s),
+      sharedAccounts: await this.read<SharedAccount>(SHARED_ACCOUNTS, s),
+      sharedBalances: await this.read<SharedBalance>(SHARED_BALANCES, s),
     };
   }
   addTransactions(t: HouseholdTransaction[]): Promise<void> { return this.add(HOUSEHOLD_TRANSACTIONS, t); }
@@ -166,4 +170,11 @@ export class HouseholdRepo extends Repo {
   saveBudgets(b: Budget[]): Promise<void> { return this.replace(BUDGETS, b, ['月', '担当グループ', '大項目']); }
   saveRules(r: Rule[]): Promise<void> { return this.replace(RULES, r, ['条件', 'キーワード', '口座']); }
   saveSettings(partial: Record<string, string>): Promise<void> { return this.mergeSettings(partial); }
+  // Shared rows belong to individual members: never sync()/replace() them, only touch the given ids.
+  addSharedAccounts(a: SharedAccount[]): Promise<void> { return this.add(SHARED_ACCOUNTS, a); }
+  updateSharedAccounts(a: SharedAccount[]): Promise<void> { return this.update(SHARED_ACCOUNTS, a); }
+  deleteSharedAccounts(ids: string[]): Promise<void> { return this.remove(SHARED_ACCOUNTS, ids); }
+  addSharedBalances(b: SharedBalance[]): Promise<void> { return this.add(SHARED_BALANCES, b); }
+  updateSharedBalances(b: SharedBalance[]): Promise<void> { return this.update(SHARED_BALANCES, b); }
+  deleteSharedBalances(ids: string[]): Promise<void> { return this.remove(SHARED_BALANCES, ids); }
 }

@@ -137,5 +137,19 @@ export async function buildDemo(nowIso: string): Promise<DemoData> {
   history.push({ accountId: 'a_bank', date: localDate(nowIso), balance: 842350 });
   history.push({ accountId: 'a_bank2', date: localDate(nowIso), balance: 450000 });
   await personal.addBalances(history);
+  // Sharing demo: I opt in one account (copied on load); 花子 already shares two (fictional rows written directly).
+  await personal.saveSettings({ sharedAccountIds: JSON.stringify(['a_bank2']) });
+  await household.addSharedAccounts([
+    { id: 'a_m1', name: 'デモ信用金庫', type: 'bank', ownerId: MOTHER.id },
+    { id: 'a_m2', name: 'デモ証券', type: 'securities', ownerId: MOTHER.id },
+  ]);
+  const motherBalances = [];
+  for (let i = 0; i < 5; i++) {
+    const end = fmt(new Date(now.getFullYear(), now.getMonth() - (5 - i) + 1, 0));
+    motherBalances.push({ accountId: 'a_m1', date: end, balance: 520000 + i * 12000 });
+    motherBalances.push({ accountId: 'a_m2', date: end, balance: 900000 + (i % 2 === 0 ? 30000 : -20000) * (i + 1) });
+  }
+  motherBalances.push({ accountId: 'a_m1', date: localDate(nowIso), balance: 590000 });
+  await household.addSharedBalances(motherBalances.map((b) => ({ ...b, id: `${b.accountId}|${b.date}`, ownerId: MOTHER.id })));
   return { me: ME, repos: { personal, household } };
 }

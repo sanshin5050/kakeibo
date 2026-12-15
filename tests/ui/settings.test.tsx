@@ -132,7 +132,7 @@ describe('Settings', () => {
     await removeOther();
     await waitFor(async () => expect((await household.load()).members.map((m) => m.id)).toEqual(['m_1']));
     await waitFor(() => expect(revoke).toHaveBeenCalledWith('b@example.com'));
-    expect(membersAtRevoke()).toBe(1);
+    await waitFor(() => expect(membersAtRevoke()).toBe(1));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -148,6 +148,48 @@ describe('Settings', () => {
     await removeOther();
     await waitFor(() => expect(revoke).toHaveBeenCalled());
     await screen.findByText('メンバーから外しました。ファイルの共有が見つからなかったので、Google ドライブで共有に b@example.com の人が残っていないか確認してください');
+  });
+
+  it('removing a member also deletes their shared rows, and only theirs', async () => {
+    const { household } = await setup();
+    await household.addSharedAccounts([{ id: 'x', name: 'X', type: 'bank', ownerId: 'm_2' }, { id: 'y', name: 'Y', type: 'bank', ownerId: 'm_1' }]);
+    await household.addSharedBalances([
+      { id: 'x|2026-12-01', accountId: 'x', date: '2026-12-01', balance: 5, ownerId: 'm_2' },
+      { id: 'y|2026-12-01', accountId: 'y', date: '2026-12-01', balance: 6, ownerId: 'm_1' },
+    ]);
+    await removeOther();
+    await waitFor(async () => expect((await household.load()).sharedAccounts.map((a) => a.id)).toEqual(['y']));
+    expect((await household.load()).sharedBalances.map((b) => b.id)).toEqual(['y|2026-12-01']);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('if the shared rows cannot be deleted the removal still completes and says so', async () => {
+    const { household } = await setup();
+    household.deleteSharedBalances = async () => { throw new Error('boom'); };
+    await removeOther();
+    await screen.findByText(/共有していた残高を家計ファイルから消せませんでした/);
+    expect((await household.load()).members.map((m) => m.id)).toEqual(['m_1']);
+  });
+
+  it('asset sharing: every own account, off by default, naming the other members', async () => {
+    const { personal } = await setup({ accounts: [acct, { ...acct, id: 'a_2', name: '銀行', type: 'bank', ownerId: 'm_2' }] });
+    const s = sec('資産の共有');
+    expect(within(s).getByText(/この家計の全員（花子）に見えます/)).toBeTruthy();
+    expect(within(s).getByText(/変更履歴/)).toBeTruthy();
+    const boxes = within(s).getAllByRole('checkbox') as HTMLInputElement[];
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0].checked).toBe(false);
+    expect((await personal.load()).settings.sharedAccountIds).toBeUndefined();
+  });
+
+  it('toggling saves the choice, and turning it off removes it', async () => {
+    const { personal } = await setup();
+    const box = () => within(sec('資産の共有')).getByRole('checkbox', { name: /楽天カード/ }) as HTMLInputElement;
+    fireEvent.click(box());
+    await waitFor(async () => expect((await personal.load()).settings.sharedAccountIds).toBe('["a_1"]'));
+    await waitFor(() => expect(box().checked).toBe(true));
+    fireEvent.click(box());
+    await waitFor(async () => expect((await personal.load()).settings.sharedAccountIds).toBe('[]'));
   });
 
   const invited: Member = { ...other, joinedAt: '' };

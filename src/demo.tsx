@@ -9,6 +9,7 @@ import { Import } from './ui/screens/Import';
 import { ManualEntry } from './ui/screens/ManualEntry';
 import { Personal } from './ui/screens/Personal';
 import { Settings } from './ui/screens/Settings';
+import { applyAssetShare } from './store/assetShare';
 import type { HouseholdData, PersonalData } from './store/repo';
 
 // Demo page: the real screens over in-memory stores with fictional data. No sign-in, no Google calls.
@@ -22,7 +23,10 @@ function Demo({ demo }: { demo: DemoData }) {
     return (TABS as string[]).includes(h) ? (h as Tab) : '家計';
   });
   const reload = async () => {
-    setData({ personal: await repos.personal.load(), household: await repos.household.load() });
+    const personal = await repos.personal.load();
+    // Same as the real app: copy the balances I chose to share into the household file.
+    const household = await applyAssetShare(repos, me.id, personal, await repos.household.load());
+    setData({ personal, household });
   };
   useEffect(() => { void reload(); }, []);
   if (data === null) return <main class="app"><p>読み込み中…</p></main>;

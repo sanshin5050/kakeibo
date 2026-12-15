@@ -7,6 +7,7 @@ import { createKakeiboSpreadsheet, fileRole, findOwnFiles, myEmail, revokeAccess
 import { googleFetch } from '../google/http';
 import { pickHouseholdFile } from '../google/picker';
 import { SheetsTableStore } from '../google/sheetsStore';
+import { applyAssetShare } from '../store/assetShare';
 import { ensureSchema } from '../store/ensureSchema';
 import { HouseholdRepo, PersonalRepo, type HouseholdData, type PersonalData } from '../store/repo';
 import { HOUSEHOLD_SHEETS, PERSONAL_SHEETS } from '../store/schema';
@@ -94,6 +95,8 @@ export interface AppState {
   /** Message to show in onboarding (e.g. unknown email). */
   notice: string | null;
   busy: boolean;
+  /** Sharing balances with the household could not be updated; old shared rows may still be visible. */
+  shareFailed: boolean;
   /** Resolves false when the reload failed (the data on screen may be stale). */
   reload(): Promise<boolean>;
   createHousehold(householdName: string, displayName: string): Promise<boolean>;
@@ -103,6 +106,7 @@ export interface AppState {
 interface Loaded {
   me: Member; personal: PersonalData; household: HouseholdData;
   repos: { personal: PersonalRepo; household: HouseholdRepo };
+  shareFailed: boolean;
 }
 
 type Repos = { personal: PersonalRepo; household: HouseholdRepo };
@@ -142,20 +146,26 @@ async function completeLoad(s: AppServices, repos: Repos, personal: PersonalData
   await repos.household.deleteTransactions(result.householdDeletes);
   const deleted = new Set(result.householdDeletes);
   const updated = new Map(result.personalUpdates.map((t) => [t.id, t]));
-  return {
-    me, repos,
-    personal: {
-      ...personal,
-      transactions: [...personal.transactions.map((t) => updated.get(t.id) ?? t), ...result.personalAdds],
-    },
-    household: {
-      ...household,
-      transactions: [
-        ...household.transactions.filter((h) => !deleted.has(h.id)),
-        ...result.householdAdds,
-      ],
-    },
+  const synced = {
+    ...household,
+    transactions: [
+      ...household.transactions.filter((h) => !deleted.has(h.id)),
+      ...result.householdAdds,
+    ],
   };
+  const nextPersonal = {
+    ...personal,
+    transactions: [...personal.transactions.map((t) => updated.get(t.id) ?? t), ...result.personalAdds],
+  };
+  // Balance sharing must never stop the app from opening: on failure keep going and tell the person.
+  let shareFailed = false;
+  let shared = synced;
+  try {
+    shared = await applyAssetShare(repos, memberId, nextPersonal, synced);
+  } catch {
+    shareFailed = true;
+  }
+  return { me, repos, shareFailed, personal: nextPersonal, household: shared };
 }
 
 async function loadExisting(s: AppServices, householdId: string, personalId: string): Promise<Loaded> {
@@ -278,6 +288,6 @@ export function useAppState(s: AppServices): AppState {
 
   return {
     phase, me: loaded?.me ?? null, personal: loaded?.personal ?? null, household: loaded?.household ?? null,
-    repos: loaded?.repos ?? null, error, notice, busy, reload, createHousehold, joinHousehold,
+    repos: loaded?.repos ?? null, error, notice, busy, shareFailed: loaded?.shareFailed ?? false, reload, createHousehold, joinHousehold,
   };
 }

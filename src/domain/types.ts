@@ -23,6 +23,10 @@ export interface Account {
   cutoverDate: string;    // '' は未設定
   mfAliases: string[];    // マネーフォワードMEの「保有金融機関」の値
 }
+/** A balance-sharing copy of an account in the household file (name and type only). */
+export interface SharedAccount { id: string; name: string; type: AccountType; ownerId: string; }
+/** id is `${accountId}|${date}`. */
+export interface SharedBalance { id: string; accountId: string; date: string; balance: number; ownerId: string; }
 export interface Member { id: string; name: string; email: string; groupId: string; /** ISO time the member first opened the app; '' until then. */ joinedAt: string; }
 export interface Group { id: string; name: string; }
 export interface CategoryMajor { major: string; minors: string[]; groupId: string; } // groupId '' は既定グループ
