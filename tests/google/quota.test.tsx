@@ -13,7 +13,7 @@ function fakeAuth(): Auth {
   const set = (s: AuthState) => { state = s; subs.forEach((f) => f(s)); };
   return {
     state: () => state, subscribe: (f) => { subs.add(f); return () => { subs.delete(f); }; },
-    signIn: () => set('active'), reconnect: () => set('active'), token: () => 't', markExpired: () => set('expired'),
+    signIn: () => set('active'), reconnect: () => set('active'), token: () => 't', markExpired: () => set('expired'), signOut: () => set('signedOut'),
   };
 }
 
@@ -39,6 +39,7 @@ function makeWorld() {
     shareWith: async () => {},
     revokeAccess: async () => true,
     now: () => '2026-12-13T00:00:00.000Z',
+    logout: () => {},
   });
   const sheetsReads = () => [...fakes.values()].reduce((s, f) => s + f.calls.filter((c) => c.method === 'GET').length, 0);
   return { services, reads: () => sheetsReads() + driveReads };

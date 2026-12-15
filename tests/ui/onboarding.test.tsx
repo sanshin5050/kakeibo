@@ -21,7 +21,7 @@ function fakeAuth(): Auth {
     signIn: () => set('active'),
     reconnect: () => set('active'),
     token: () => 't',
-    markExpired: () => set('expired'),
+    markExpired: () => set('expired'), signOut: () => set('signedOut'),
   };
 }
 
@@ -48,6 +48,7 @@ function fakeServices(email = 'me@example.com') {
     shareWith: async (id) => { shared.push(id); },
     revokeAccess: async () => true,
     now: () => '2026-12-13T00:00:00.000Z',
+    logout: vi.fn(),
   };
   return { services, stores, files, setPicked: (id: string | null) => { picked = id; }, shared, hints };
 }
@@ -480,6 +481,98 @@ describe('onboarding', () => {
     await waitFor(() => expect(spy).toHaveBeenCalledWith(null, '', '/kakeibo/?x=1#h'));
     spy.mockRestore();
     window.history.replaceState(null, '', '/');
+  });
+
+  it('keeps history.state when stripping the join param', async () => {
+    const { f } = await seedExisting('2026-01-01T00:00:00.000Z');
+    window.history.replaceState({ tab: '設定' }, '', '/?join=HINT1234567890');
+    const spy = vi.spyOn(window.history, 'replaceState');
+    render(<App services={f.services} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+    await screen.findByText(/田中家/);
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ tab: '設定' }, '', '/'));
+    spy.mockRestore();
+    window.history.replaceState(null, '', '/');
+  });
+
+  describe('tabs in history and logout', () => {
+    const open = async (state: unknown = null) => {
+      window.history.replaceState(state, '', '/');
+      const { f } = await seedExisting('2026-01-01T00:00:00.000Z');
+      render(<App services={f.services} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+      await screen.findByText(/田中家/);
+      return f;
+    };
+    const current = (name: string) => expect(screen.getByRole('button', { name }).getAttribute('aria-current')).toBe('page');
+
+    it('back and forward move between tabs', async () => {
+      await open();
+      current('家計');
+      fireEvent.click(screen.getByRole('button', { name: '設定' }));
+      fireEvent.click(screen.getByRole('button', { name: '入力' }));
+      current('入力');
+      window.history.back();
+      await waitFor(() => current('設定'));
+      window.history.back();
+      await waitFor(() => current('家計'));
+      window.history.forward();
+      await waitFor(() => current('設定'));
+    });
+
+    it('does not push history when the tab does not change', async () => {
+      await open();
+      const spy = vi.spyOn(window.history, 'pushState');
+      fireEvent.click(screen.getByRole('button', { name: '家計' }));
+      expect(spy).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: '設定' }));
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith({ tab: '設定' }, '');
+      spy.mockRestore();
+    });
+
+    it('a reload keeps the tab from history.state', async () => {
+      await open({ tab: '設定' });
+      current('設定');
+      cleanup();
+      await open({ tab: 'bogus' });
+      current('家計');
+    });
+
+    it('logout button at the bottom of settings calls logout', async () => {
+      const f = await open();
+      fireEvent.click(screen.getByRole('button', { name: '設定' }));
+      expect(screen.getByText('別のアカウントを使うときもここから')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'ログアウト' }));
+      expect(f.services.logout).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers another-account login in the other-household alert', async () => {
+      const { f } = await seedExisting('2026-01-01T00:00:00.000Z');
+      render(<App services={f.services} joinHint="OTHER_HOUSEHOLD" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+      await screen.findByText(/別の家計のものです/);
+      fireEvent.click(screen.getByRole('button', { name: '別のアカウントでログイン' }));
+      expect(f.services.logout).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers another-account login during onboarding', async () => {
+      const f = fakeServices();
+      render(<App services={f.services} />);
+      await signIn();
+      fireEvent.click(screen.getByRole('button', { name: '別のアカウントでログイン' }));
+      expect(f.services.logout).toHaveBeenCalledTimes(1);
+    });
+
+    it('offers another-account login when the start fails while loading', async () => {
+      const f = fakeServices();
+      f.services.findOwnFiles = async () => { throw new Error('boom'); };
+      render(<App services={f.services} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Googleでログイン' }));
+      await screen.findByText('boom');
+      fireEvent.click(screen.getByRole('button', { name: '別のアカウントでログイン' }));
+      expect(f.services.logout).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('also strips a malformed join param', async () => {

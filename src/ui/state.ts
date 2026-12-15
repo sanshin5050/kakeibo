@@ -26,6 +26,8 @@ export interface AppServices {
   /** Resolves true if a permission was removed. */
   revokeAccess(fileId: string, email: string): Promise<boolean>;
   now(): string;
+  /** Signs out and reloads the page. */
+  logout(): void;
 }
 
 export interface AppEnv {
@@ -33,6 +35,13 @@ export interface AppEnv {
   VITE_GOOGLE_CLIENT_ID?: string;
   VITE_GOOGLE_API_KEY?: string;
   VITE_GOOGLE_APP_ID?: string;
+}
+
+/** Merely reading window.sessionStorage can throw (blocked storage), so guard it. */
+function sessionStorageOrUndefined(): Storage | undefined {
+  // Only the short-lived access token goes here (see docs/specs/2026-12-15-keep-login-design.md).
+  // eslint-disable-next-line no-restricted-properties
+  try { return window.sessionStorage; } catch { return undefined; }
 }
 
 /** Returns null when the operator has not configured the Google keys. Starts the GSI preload. */
@@ -46,6 +55,7 @@ export function createAppServices(env: AppEnv): AppServices | null {
     scope: DRIVE_FILE_SCOPE,
     makeTokenClient: (cb) => makeGisTokenClient(clientId, DRIVE_FILE_SCOPE, cb),
     now: () => Date.now(),
+    storage: sessionStorageOrUndefined(),
   });
   const f = (url: string, init?: RequestInit) => googleFetch(auth, url, init);
   return {
@@ -63,6 +73,8 @@ export function createAppServices(env: AppEnv): AppServices | null {
     shareWith: (id, email, message) => shareWith(f, id, email, message),
     revokeAccess: (id, email) => revokeAccess(f, id, email),
     now: nowIso,
+    // The reload wipes all in-memory data and any in-flight loads of the old account.
+    logout: () => { auth.signOut(); location.reload(); },
   };
 }
 
