@@ -40,6 +40,7 @@ describe('labels', () => {
   it('formats dates and account types', () => {
     expect(dateLabel('2026-12-03')).toBe('2026年12月3日');
     expect(accountTypeLabel('bank')).toBe('銀行');
-    expect(accountTypeLabel('securities')).toBe('その他');
+    expect(accountTypeLabel('securities')).toBe('証券');
+    expect(accountTypeLabel('emoney')).toBe('電子マネー');
   });
 });

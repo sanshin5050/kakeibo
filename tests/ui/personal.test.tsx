@@ -72,7 +72,7 @@ describe('Personal screen', () => {
     const onImport = vi.fn();
     await setup({ ptxs: [], balances: [], onImport });
     openAssets();
-    expect(screen.getByText('銀行のCSVを取り込むと、残高と資産の推移がここに出ます')).toBeTruthy();
+    expect(screen.getByText('銀行のCSVか楽天証券の資産残高CSVを取り込むと、残高と資産の推移がここに出ます')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '取り込みへ' }));
     expect(onImport).toHaveBeenCalledTimes(1);
   });

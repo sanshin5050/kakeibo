@@ -36,7 +36,8 @@ export function dateLabel(date: string): string {
 }
 
 export function accountTypeLabel(type: Account['type']): string {
-  return type === 'bank' ? '銀行' : type === 'card' ? 'カード' : type === 'cash' ? '現金' : 'その他';
+  return type === 'bank' ? '銀行' : type === 'card' ? 'カード' : type === 'cash' ? '現金'
+    : type === 'securities' ? '証券' : type === 'emoney' ? '電子マネー' : 'その他';
 }
 
 /** 'YYYY-MM-DD' -> 'M月D日時点' */

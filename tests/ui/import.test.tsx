@@ -7,6 +7,7 @@ import { ensureSchema } from '../../src/store/ensureSchema';
 import { HOUSEHOLD_SHEETS, PERSONAL_SHEETS } from '../../src/store/schema';
 import { HouseholdRepo, PersonalRepo, type HouseholdData, type PersonalData } from '../../src/store/repo';
 import type { Account, ImportDefinition, Member } from '../../src/domain/types';
+import { SEC_CSV } from '../fixtures/rakutenSec';
 
 afterEach(cleanup);
 
@@ -298,5 +299,90 @@ describe('Import screen', () => {
     fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
     await waitFor(() => expect(t.onDone).toHaveBeenCalled());
     expect((await t.personal.load()).balances).toEqual([{ accountId: 'a_bank', date: '2026-12-03', balance: 9400 }]);
+  });
+});
+
+describe('Rakuten Securities balance import', () => {
+  const FILE = 'assetbalance(all)_20261210_110245.csv';
+  const secAccount: Account = {
+    id: 'a_sec', name: '楽天証券', type: 'securities', ownerId: 'm_1', definitionId: 'rakuten_sec',
+    primaryHolderId: 'm_1', cutoverDate: '', mfAliases: [],
+  };
+
+  it('shows the total and parts, then records one balance and no transactions', async () => {
+    const t = await setup({ accounts: [secAccount] });
+    t.pick(FILE, SEC_CSV);
+    await screen.findByText('形式: 楽天証券（資産残高）');
+    expect(screen.getByText('残高の合計').nextSibling?.textContent).toContain('1,234,567');
+    expect(screen.getByText('米国株式')).toBeTruthy();
+    expect((screen.getByLabelText('日付') as HTMLInputElement).value).toBe('2026-12-10');
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await waitFor(() => expect(t.onDone).toHaveBeenCalled());
+    const p = await t.personal.load();
+    expect(p.balances).toEqual([{ accountId: 'a_sec', date: '2026-12-10', balance: 1_234_567 }]);
+    expect(p.transactions).toHaveLength(0);
+    expect(p.imports).toEqual([expect.objectContaining({ fileName: FILE, added: 0, duplicates: 0 })]);
+  });
+
+  it('skips the balance write when the same value is already recorded', async () => {
+    const t = await setup({ accounts: [secAccount] });
+    await t.personal.addBalances([{ accountId: 'a_sec', date: '2026-12-10', balance: 1_234_567 }]);
+    await t.reload();
+    t.pick(FILE, SEC_CSV);
+    await screen.findByText('形式: 楽天証券（資産残高）');
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await screen.findByText(/そのままにしました/);
+    expect((await t.personal.load()).balances).toHaveLength(1);
+  });
+
+  it('creates a new securities account when none exists, once even after a failed retry', async () => {
+    const t = await setup({ accounts: [] });
+    const orig = t.personal.addBalances.bind(t.personal);
+    let fail = true;
+    t.personal.addBalances = async (b) => { if (fail) { fail = false; throw new Error('boom'); } return orig(b); };
+    t.pick(FILE, SEC_CSV);
+    await screen.findByText('形式: 楽天証券（資産残高）');
+    expect((screen.getByLabelText('口座名') as HTMLInputElement).value).toBe('楽天証券');
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await screen.findByText(/取り込みに失敗しました/);
+    await waitFor(() => expect((screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: '取り込む' }));
+    await waitFor(() => expect(t.onDone.mock.calls.length).toBeGreaterThan(1));
+    await waitFor(async () => expect((await t.personal.load()).balances).toHaveLength(1));
+    const p = await t.personal.load();
+    expect(p.accounts).toHaveLength(1);
+    expect(p.accounts[0]).toMatchObject({ type: 'securities', definitionId: 'rakuten_sec', primaryHolderId: 'm_1' });
+  });
+
+  it('makes the user choose when only other securities accounts exist', async () => {
+    const other = { ...secAccount, id: 'a_o', name: '別の証券', definitionId: '' };
+    const t = await setup({ accounts: [other] });
+    t.pick(FILE, SEC_CSV);
+    await screen.findByText('形式: 楽天証券（資産残高）');
+    expect((screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('口座'), { target: { value: 'a_o' } });
+    expect((screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('blocks an empty or future date and an unreadable file', async () => {
+    const t = await setup({ accounts: [secAccount] });
+    t.pick(FILE, SEC_CSV);
+    const date = (await screen.findByLabelText('日付')) as HTMLInputElement;
+    fireEvent.input(date, { target: { value: '2026-12-14' } });
+    expect((screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.input(date, { target: { value: '' } });
+    expect((screen.getByRole('button', { name: '取り込む' }) as HTMLButtonElement).disabled).toBe(true);
+    t.pick('x_20261210_110245.csv', SEC_CSV.replace('"1,200,000"', '"未取得"'));
+    await screen.findByText(/評価額合計」の金額を読めませんでした/);
+    expect(screen.queryByLabelText('日付')).toBeNull();
+  });
+
+  it('このファイルをやめる leaves the queue moving', async () => {
+    const t = await setup({ accounts: [secAccount] });
+    t.pick(FILE, SEC_CSV);
+    await screen.findByText('形式: 楽天証券（資産残高）');
+    fireEvent.click(screen.getByRole('button', { name: 'このファイルをやめる' }));
+    await waitFor(() => expect(screen.queryByText('形式: 楽天証券（資産残高）')).toBeNull());
+    expect((await t.personal.load()).balances).toHaveLength(0);
   });
 });

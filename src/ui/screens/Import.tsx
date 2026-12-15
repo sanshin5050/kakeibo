@@ -9,11 +9,13 @@ import { applyDefinition } from '../../import/definition';
 import { detectDefinition } from '../../import/detect';
 import { latestBalances } from '../../import/balance';
 import { planMfImport } from '../../import/mfPlan';
+import { detectRakutenSec, parseRakutenSec, type SecBalance } from '../../import/rakutenSec';
 import { planImport, type ImportPlan } from '../../import/plan';
 import { randomId } from '../../domain/ids';
 import { MfMapping, NEW_ACCOUNT, TypeSelect } from '../components/MfMapping';
 import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '../../store/repo';
 import { pushToHousehold } from '../../store/sync';
+import { SecImport } from '../components/SecImport';
 import { StaleNotice } from '../components/StaleNotice';
 import { MappingBuilder } from './MappingBuilder';
 
@@ -53,7 +55,7 @@ function AddAccountForm({ def, me, members, onAdd }: {
   );
 }
 
-interface Loaded { fileName: string; rows: string[][] }
+interface Loaded { fileName: string; rows: string[][]; sec: SecBalance | null }
 
 function Preview({ plan }: { plan: ImportPlan }) {
   return (
@@ -109,9 +111,11 @@ export function Import(props: ImportProps) {
       try {
         const rows = parseCsv(decodeBytes(new Uint8Array(await head.arrayBuffer())));
         if (cancelled) return;
+        // Securities balance files have their own flow, checked before the column-based formats.
+        const sec = detectRakutenSec(rows) ? parseRakutenSec(rows) : null;
         setError(null);
-        setLoaded({ fileName: head.name, rows });
-        setDefId(detectDefinition(rows, definitionsRef.current)?.id ?? '');
+        setLoaded({ fileName: head.name, rows, sec });
+        if (!sec) setDefId(detectDefinition(rows, definitionsRef.current)?.id ?? '');
       } catch (e) {
         if (cancelled) return;
         setError(`${head.name}: ${e instanceof Error ? e.message : String(e)}`);
@@ -269,11 +273,17 @@ export function Import(props: ImportProps) {
       {loaded && (
         <div class="stack-col">
           <h3>{loaded.fileName}</h3>
-          {!def && building && (
+          {loaded.sec && (
+            <SecImport key={loaded.fileName} fileName={loaded.fileName} sec={loaded.sec} me={me} personal={personal}
+              accounts={accounts} setAccounts={setAccounts} repo={repos.personal} now={now}
+              stale={stale} setStale={setStale} setError={setError} setMessage={setMessage}
+              onFinish={finishFile} onDone={props.onDone} />
+          )}
+          {!loaded.sec && !def && building && (
             <MappingBuilder rows={loaded.rows} existing={personal.definitions}
               onSaved={(d) => void saveDefinition(d)} onCancel={() => setBuilding(false)} />
           )}
-          {!def && !building && (
+          {!loaded.sec && !def && !building && (
             <div class="stack-col">
               <p>形式を判定できませんでした。</p>
               <select aria-label="取り込み形式" value={defId} onChange={(e) => setDefId((e.target as HTMLSelectElement).value)}>
@@ -283,7 +293,7 @@ export function Import(props: ImportProps) {
               <button type="button" disabled={stale} onClick={() => setBuilding(true)}>列を自分で対応付ける</button>
             </div>
           )}
-          {def && <p>形式: {def.name}</p>}
+          {!loaded.sec && def && <p>形式: {def.name}</p>}
           {def && !isMf && defAccounts.length === 0 && (
             <AddAccountForm def={def} me={me} members={household.members} onAdd={(a) => void addAccount(a)} />
           )}
@@ -306,12 +316,14 @@ export function Import(props: ImportProps) {
             />
           )}
           {result && <Preview plan={result.plan} />}
-          <div class="row">
-            {def && (
-              <button type="button" class="primary" disabled={!canImport} onClick={() => void commit()}>取り込む</button>
-            )}
-            <button type="button" disabled={running} onClick={finishFile}>このファイルをやめる</button>
-          </div>
+          {!loaded.sec && (
+            <div class="row">
+              {def && (
+                <button type="button" class="primary" disabled={!canImport} onClick={() => void commit()}>取り込む</button>
+              )}
+              <button type="button" disabled={running} onClick={finishFile}>このファイルをやめる</button>
+            </div>
+          )}
         </div>
       )}
     </section>

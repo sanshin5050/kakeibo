@@ -4,6 +4,7 @@ import { localDate } from '../../domain/time';
 import type { Account, AccountType, Budget, CategoryMajor, Group, Kind, Member, Rule } from '../../domain/types';
 import { effectiveBudgets } from '../../domain/budget';
 import { BUILTIN_DEFINITIONS } from '../../import/builtin';
+import { RAKUTEN_SEC_ID, RAKUTEN_SEC_NAME } from '../../import/rakutenSec';
 import type { HouseholdData, HouseholdRepo, PersonalData, PersonalRepo } from '../../store/repo';
 import { CategoryPicker } from '../components/CategoryPicker';
 import { TypeSelect } from '../components/MfMapping';
@@ -120,6 +121,10 @@ function AccountsSection({ me, personal, members, repos, ctl }: {
         <select value={f.definitionId} disabled={ctl.busy} onChange={(e) => setF({ ...f, definitionId: val(e) })}>
           <option value="">なし</option>
           {defs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          {/* Formats without a definition (securities balance) must survive an edit. */}
+          {f.definitionId !== '' && !defs.some((d) => d.id === f.definitionId) && (
+            <option value={f.definitionId}>{f.definitionId === RAKUTEN_SEC_ID ? RAKUTEN_SEC_NAME : f.definitionId}</option>
+          )}
         </select>
       </label>
       {f.type === 'card' && (

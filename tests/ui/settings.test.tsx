@@ -389,6 +389,15 @@ describe('Settings', () => {
     expect(a.id).toMatch(/^a_[0-9a-z]{8}$/);
   });
 
+  it('keeps the securities balance format when editing such an account', async () => {
+    const { personal } = await setup({ accounts: [{ ...acct, type: 'securities', definitionId: 'rakuten_sec' }] });
+    const s = sec('口座');
+    fireEvent.click(within(s).getByRole('button', { name: '編集' }));
+    expect(within(s).getByRole('option', { name: '楽天証券（資産残高）' })).toBeTruthy();
+    fireEvent.click(within(s).getByRole('button', { name: '保存' }));
+    await waitFor(async () => expect((await personal.load()).accounts[0].definitionId).toBe('rakuten_sec'));
+  });
+
   it('primary holder is only for cards and resets to the owner otherwise', async () => {
     const { personal } = await setup({ accounts: [{ ...acct, type: 'bank', definitionId: '', primaryHolderId: 'm_2' }] });
     const s = sec('口座');

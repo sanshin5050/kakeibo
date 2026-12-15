@@ -26,7 +26,7 @@ export function Assets({ me, personal, now, onImport }: {
   if (known.length === 0) {
     return (
       <div class="card empty-state">
-        <p class="muted">銀行のCSVを取り込むと、残高と資産の推移がここに出ます</p>
+        <p class="muted">銀行のCSVか楽天証券の資産残高CSVを取り込むと、残高と資産の推移がここに出ます</p>
         {onImport && <button type="button" class="primary" onClick={onImport}>取り込みへ</button>}
       </div>
     );
@@ -75,7 +75,7 @@ export function Assets({ me, personal, now, onImport }: {
         </div>
         <div class="card a-note">
           <h2>これから追加</h2>
-          <p class="muted">証券口座などの残高、手入力での残高更新は今後追加します</p>
+          <p class="muted">楽天証券の資産残高CSVは取り込めます。ほかの証券会社と、手入力での残高更新は今後追加します</p>
         </div>
       </div>
       <div class="col-side">
